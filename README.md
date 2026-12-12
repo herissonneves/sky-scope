@@ -68,6 +68,8 @@ VITE_OPEN_WEATHER_API_KEY=your_key_here
 VITE_USE_MOCK_API=false
 ```
 
+> **Security note:** every `VITE_*` variable is embedded in the JavaScript bundle, so the API key is visible to anyone who opens the deployed site. One Call 3.0 is billed per call, so in the [OpenWeather billing settings](https://home.openweathermap.org/subscriptions) set a **daily call limit** (e.g. 1,000, the free tier) to cap your costs, and rotate the key if it leaks. Fully hiding the key requires a small server-side proxy.
+
 ---
 
 ## Scripts
