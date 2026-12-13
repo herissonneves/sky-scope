@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Daily API cap** — the `/api/openweather` proxy sends at most 1000 calls per UTC day to OpenWeather (`OPEN_WEATHER_DAILY_LIMIT`), answering `429` after that. The counter uses Upstash Redis when configured so it holds across serverless instances.
 - **CDN caching** — successful proxy responses are cached for 10 minutes at the Vercel edge.
+- **Tests** — Vitest suite for the API client, session cache, geolocation, UI and the `/api/openweather` proxy (daily limit, Redis counter, cache headers), with `fetch` and Redis mocked.
+- **CI** — GitHub Actions workflow running lint, typecheck, tests and build on pull requests and `main`.
 
 ## [1.0.0] - 2026-03-28
 

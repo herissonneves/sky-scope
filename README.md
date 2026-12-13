@@ -35,6 +35,8 @@ The UI uses **CSS Modules** and global **design tokens** (light/dark and contras
 | Weather & geocoding | OpenWeatherMap (Geocoding 1.0 + One Call 3.0) |
 | Package manager | pnpm 10+ |
 | Lint / format | ESLint 9 (flat config), TypeScript ESLint, React / React Hooks, Prettier |
+| Tests | Vitest + jsdom + Testing Library |
+| CI | GitHub Actions (lint, typecheck, tests, build on PRs and `main`) |
 
 ---
 
@@ -95,8 +97,17 @@ pnpm preview      # serve the production build locally
 pnpm lint         # ESLint
 pnpm lint:fix     # ESLint with --fix
 pnpm format       # Prettier (write)
-pnpm test         # placeholder (no test runner wired yet)
+pnpm typecheck    # tsc for the app (src/) and for the proxy, tests and configs
+pnpm test         # Vitest, single run
+pnpm test:watch   # Vitest in watch mode
+pnpm test:coverage # Vitest with a v8 coverage report (coverage/)
 ```
+
+App tests sit next to the code they cover (`src/**/*.test.ts(x)`). The proxy tests live in
+`tests/api/` rather than `api/`, because Vercel turns every file under `api/` into a function.
+They mock `fetch`, so OpenWeather and Upstash Redis are never called and no secrets are needed.
+The CI workflow (`.github/workflows/ci.yml`) runs lint, typecheck, tests and build on every pull
+request and on pushes to `main`.
 
 ---
 
@@ -116,7 +127,6 @@ pnpm test         # placeholder (no test runner wired yet)
 ## Roadmap (ideas)
 
 - Hourly or multi-day sections if the API surface expands
-- Unit / integration tests (replace the `pnpm test` stub)
 - Optional `units=metric` on API calls and a UI toggle (°C / °F)
 - Persist cache preferences (e.g. TTL) via env or settings
 
