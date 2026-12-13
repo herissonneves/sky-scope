@@ -9,7 +9,7 @@ export const recifeGeo: GeoLocationResult = {
   state: 'Pernambuco',
 };
 
-/** One Call payload in standard units: 303.15 K = 30 °C, 5 m/s = 18 km/h. */
+/** One Call payload in metric units (`units=metric&lang=pt_br`): 5 m/s = 18 km/h. */
 export const recifeWeather: WeatherData = {
   lat: -8.0476,
   lon: -34.877,
@@ -17,17 +17,17 @@ export const recifeWeather: WeatherData = {
   timezone_offset: -10800,
   current: {
     dt: 1_765_630_800,
-    temp: 303.15,
-    feels_like: 306.15,
+    temp: 30.2,
+    feels_like: 33.4,
     pressure: 1012,
     humidity: 70,
-    dew_point: 297,
+    dew_point: 24,
     uvi: 9,
     clouds: 20,
     visibility: 10_000,
     wind_speed: 5,
     wind_deg: 120,
-    weather: [{ id: 801, main: 'Clouds', description: 'few clouds', icon: '02d' }],
+    weather: [{ id: 801, main: 'Clouds', description: 'algumas nuvens', icon: '02d' }],
   },
 };
 

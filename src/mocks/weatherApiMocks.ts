@@ -56,11 +56,11 @@ export const mockWeatherData = {
     dt: 1705680000,
     sunrise: 1705656000,
     sunset: 1705702800,
-    temp: 298.15, // ~25°C in Kelvin
-    feels_like: 299.15, // ~26°C in Kelvin
+    temp: 25, // °C (`units=metric`)
+    feels_like: 26, // °C
     pressure: 1013,
     humidity: 65,
-    dew_point: 290.15,
+    dew_point: 17,
     uvi: 7.5,
     clouds: 20,
     visibility: 10000,

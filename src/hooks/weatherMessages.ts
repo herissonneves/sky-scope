@@ -1,0 +1,71 @@
+/**
+ * What the page tells the user. The weather client throws typed errors (`src/lib/errors.ts`);
+ * this is the only place that turns them into Portuguese text.
+ */
+
+import {
+  CityNotFoundError,
+  DailyQuotaError,
+  RateLimitedError,
+  UpstreamError,
+  WeatherTimeoutError,
+} from '../lib/errors.js';
+
+export type StatusVariant = 'default' | 'info' | 'error';
+
+export interface WeatherStatus {
+  text: string;
+  variant: StatusVariant;
+}
+
+export const MESSAGES = {
+  locating: 'Obtendo localização...',
+  loadingLocalWeather: 'Buscando previsão para sua localização...',
+  searching: 'Buscando cidade...',
+  emptyQuery: 'Por favor, digite o nome de uma cidade.',
+  noTemperature: 'Dados de temperatura não disponíveis.',
+} as const;
+
+/** Where the failure happened, to give the user context. */
+export type ErrorContext = 'search' | 'location';
+
+function describe(error: unknown): WeatherStatus {
+  if (error instanceof CityNotFoundError) {
+    return { text: 'Nenhuma cidade encontrada com esse nome.', variant: 'info' };
+  }
+  if (error instanceof DailyQuotaError) {
+    return {
+      text: 'Limite diário de consultas atingido. Tente novamente amanhã.',
+      variant: 'error',
+    };
+  }
+  if (error instanceof RateLimitedError) {
+    return {
+      text: 'Muitas consultas seguidas. Aguarde um minuto e tente novamente.',
+      variant: 'error',
+    };
+  }
+  if (error instanceof WeatherTimeoutError) {
+    return {
+      text: 'O serviço de clima demorou para responder. Tente novamente.',
+      variant: 'error',
+    };
+  }
+  if (error instanceof UpstreamError) {
+    return {
+      text: `O serviço de clima respondeu com erro (HTTP ${error.status}). Tente novamente mais tarde.`,
+      variant: 'error',
+    };
+  }
+  return {
+    text: 'Não foi possível falar com o serviço de clima. Verifique sua conexão.',
+    variant: 'error',
+  };
+}
+
+export function describeError(error: unknown, context: ErrorContext): WeatherStatus {
+  const status = describe(error);
+  return context === 'location'
+    ? { ...status, text: `Não foi possível carregar o clima da sua localização. ${status.text}` }
+    : status;
+}

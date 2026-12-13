@@ -6,7 +6,7 @@ import {
   writeSessionStorageCache,
 } from './sessionStorageTtlCache.js';
 
-const PREFIX = 'sky-scope:cache:v1:';
+const PREFIX = 'sky-scope:cache:v2:';
 
 beforeEach(() => {
   sessionStorage.clear();

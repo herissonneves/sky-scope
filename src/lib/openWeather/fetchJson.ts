@@ -1,30 +1,39 @@
 /**
  * Shared fetch helper for OpenWeatherMap JSON responses (through the `/api/openweather` proxy).
+ * Failures are thrown as the typed errors in `../errors.js`.
  */
+
+import {
+  DailyQuotaError,
+  RateLimitedError,
+  UpstreamError,
+  WeatherTimeoutError,
+} from '../errors.js';
 
 /** Give up on a request after this long, so the UI never stays stuck on "Buscando...". */
 export const FETCH_TIMEOUT_MS = 10_000;
 
-export async function fetchOpenWeatherJson<T>(url: string, errorLabel: string): Promise<T> {
+export async function fetchOpenWeatherJson<T>(url: string, what: string): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      throw new Error('O serviço de clima demorou para responder. Tente novamente.');
+      throw new WeatherTimeoutError(`${what}: timed out after ${FETCH_TIMEOUT_MS} ms`);
     }
     throw error;
   }
   if (response.status === 429) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(
-      body?.message === 'Daily API call limit reached'
-        ? 'Limite diário de consultas atingido. Tente novamente amanhã.'
-        : 'Muitas consultas seguidas. Aguarde um minuto e tente novamente.',
-    );
+    throw body?.message === 'Daily API call limit reached'
+      ? new DailyQuotaError(`${what}: daily limit reached`)
+      : new RateLimitedError(`${what}: too many requests from this client`);
   }
   if (!response.ok) {
-    throw new Error(`${errorLabel}: ${response.status} ${response.statusText}`);
+    throw new UpstreamError(
+      response.status,
+      `${what}: ${response.status} ${response.statusText}`.trim(),
+    );
   }
   return (await response.json()) as T;
 }

@@ -60,11 +60,11 @@ describe('App', () => {
   });
 
   it('has no axe violations with an error shown', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(new Error('boom'));
+    vi.mocked(fetchCityWeather).mockRejectedValue(new TypeError('Failed to fetch'));
     const { container } = render(<App />);
 
     await search('Recife');
-    await screen.findByText('Erro ao buscar dados: boom');
+    await screen.findByText(/Verifique sua conexão/);
 
     expect(await axeViolations(container)).toEqual([]);
   });

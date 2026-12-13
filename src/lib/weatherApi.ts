@@ -21,6 +21,7 @@ import {
   buildReverseGeocodingCacheKey,
   buildWeatherCacheKey,
 } from './cache/weatherApiCacheKeys.js';
+import { CityNotFoundError } from './errors.js';
 import { isOpenWeatherMockMode } from './openWeather/config.js';
 import { fetchOpenWeatherJson } from './openWeather/fetchJson.js';
 import { buildGeocodingDirectUrl, buildOneCallUrl, buildReverseGeocodingUrl } from './openWeather/urls.js';
@@ -68,14 +69,15 @@ export async function fetchCityCoordinates(cityName: string): Promise<GeoLocatio
   const url = buildGeocodingDirectUrl(query, GEO_RESULTS_LIMIT);
   const geoResults = await fetchOpenWeatherJson<GeoLocationResult[]>(
     url,
-    'Erro na requisição de geolocalização',
+    'Geocoding',
   );
   writeSessionStorageCache(geoCacheKey, geoResults, DEFAULT_WEATHER_CACHE_TTL_MS);
   return geoResults;
 }
 
 /**
- * One Call API 3.0 — current conditions only (minutely, hourly, daily, alerts excluded).
+ * One Call API 3.0 — current conditions only, in metric units with Portuguese descriptions
+ * (the proxy sets `exclude`, `units` and `lang`).
  */
 export async function fetchWeatherData(lat: number, lon: number): Promise<WeatherData> {
   if (isOpenWeatherMockMode()) {
@@ -89,7 +91,7 @@ export async function fetchWeatherData(lat: number, lon: number): Promise<Weathe
   }
 
   const url = buildOneCallUrl(lat, lon);
-  const weather = await fetchOpenWeatherJson<WeatherData>(url, 'Erro na requisição do clima');
+  const weather = await fetchOpenWeatherJson<WeatherData>(url, 'One Call');
   writeSessionStorageCache(weatherCacheKey, weather, DEFAULT_WEATHER_CACHE_TTL_MS);
   return weather;
 }
@@ -113,7 +115,7 @@ export async function fetchReverseGeocoding(lat: number, lon: number): Promise<G
   const url = buildReverseGeocodingUrl(lat, lon, REVERSE_GEO_LIMIT);
   const rows = await fetchOpenWeatherJson<GeoLocationResult[]>(
     url,
-    'Erro na geocodificação reversa',
+    'Reverse geocoding',
   );
   const first = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
   if (first && hasFiniteCoordinates(first)) {
@@ -142,12 +144,12 @@ export async function fetchCityWeather(cityName: string): Promise<CityWeatherSna
   const geoResults = await fetchCityCoordinates(cityName);
 
   if (!Array.isArray(geoResults) || geoResults.length === 0) {
-    throw new Error('Nenhuma cidade encontrada com esse nome.');
+    throw new CityNotFoundError(`No place found for "${cityName}"`);
   }
 
   const geo = geoResults.find(hasFiniteCoordinates);
   if (!geo) {
-    throw new Error('Coordenadas não encontradas na resposta da API');
+    throw new CityNotFoundError(`No result with coordinates for "${cityName}"`);
   }
 
   const weather = await fetchWeatherData(geo.lat, geo.lon);

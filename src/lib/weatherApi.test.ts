@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockGeoApi, mockWeatherApi } from '../mocks/weatherApiMocks.js';
 import { jsonResponse, recifeGeo, recifeWeather } from '../test/fixtures.js';
 
+import { CityNotFoundError, DailyQuotaError } from './errors.js';
 import {
   fetchCityCoordinates,
   fetchCityWeather,
@@ -77,9 +78,7 @@ describe('fetchCityCoordinates', () => {
       .mockResolvedValueOnce(jsonResponse({}, { status: 500, statusText: 'Internal Server Error' }))
       .mockResolvedValueOnce(jsonResponse([recifeGeo]));
 
-    await expect(fetchCityCoordinates('Recife')).rejects.toThrow(
-      'Erro na requisição de geolocalização: 500',
-    );
+    await expect(fetchCityCoordinates('Recife')).rejects.toThrow('Geocoding: 500');
     await expect(fetchCityCoordinates('Recife')).resolves.toEqual([recifeGeo]);
   });
 
@@ -103,12 +102,12 @@ describe('fetchWeatherData', () => {
     expect(calledEndpoints()).toEqual(['data/3.0/onecall']);
   });
 
-  it('surfaces the daily-limit message from the proxy', async () => {
+  it('surfaces the daily limit from the proxy as DailyQuotaError', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ message: 'Daily API call limit reached' }, { status: 429 }),
     );
 
-    await expect(fetchWeatherData(1, 2)).rejects.toThrow('Limite diário de consultas atingido');
+    await expect(fetchWeatherData(1, 2)).rejects.toBeInstanceOf(DailyQuotaError);
   });
 
   it('does not cache mock data', async () => {
@@ -204,18 +203,16 @@ describe('fetchCityWeather', () => {
     expect(weatherUrl.searchParams.get('lon')).toBe('-34.88');
   });
 
-  it('throws a friendly error when no city matches', async () => {
+  it('throws CityNotFoundError when no city matches', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse([]));
 
-    await expect(fetchCityWeather('Atlantis')).rejects.toThrow(
-      'Nenhuma cidade encontrada com esse nome.',
-    );
+    await expect(fetchCityWeather('Atlantis')).rejects.toBeInstanceOf(CityNotFoundError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('throws when no result has coordinates', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse([{ ...recifeGeo, lon: Number.NaN }]));
 
-    await expect(fetchCityWeather('Recife')).rejects.toThrow('Coordenadas não encontradas');
+    await expect(fetchCityWeather('Recife')).rejects.toBeInstanceOf(CityNotFoundError);
   });
 });

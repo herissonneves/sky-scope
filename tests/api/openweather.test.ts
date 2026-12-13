@@ -159,7 +159,7 @@ describe('GET /api/openweather — forwarding', () => {
     [
       'data/3.0/onecall',
       'lat=1&lon=2',
-      { lat: '1', lon: '2', exclude: 'minutely,hourly,daily,alerts' },
+      { lat: '1', lon: '2', exclude: 'minutely,hourly,daily,alerts', units: 'metric', lang: 'pt_br' },
     ],
   ])('forwards %s to OpenWeather with the server-side key', async (endpoint, query, expected) => {
     const GET = await loadProxy();
@@ -182,6 +182,8 @@ describe('GET /api/openweather — forwarding', () => {
       lat: '-8.05',
       lon: '-34.88',
       exclude: 'minutely,hourly,daily,alerts',
+      units: 'metric',
+      lang: 'pt_br',
       appid: 'test-key',
     });
   });

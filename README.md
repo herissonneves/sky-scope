@@ -132,7 +132,7 @@ request and on pushes to `main`.
 | **GPS weather** | `navigator.geolocation` with high accuracy, 10s timeout, 5-minute `maximumAge`; coordinates cached briefly in `sessionStorage` before calling the weather stack |
 | **Reverse geocode** | Place name for map coordinates via OpenWeather reverse endpoint (cached like other API JSON) |
 | **City search** | Forward geocode + One Call; prefers `local_names.pt` for the label when present |
-| **Current conditions** | Kelvin from API → °C in the UI; wind m/s → km/h |
+| **Current conditions** | °C and Portuguese descriptions from the API (`units=metric&lang=pt_br`, set by the proxy); wind m/s → km/h |
 | **Client cache** | `sessionStorage` TTL (default 10 minutes) for geocode, reverse geocode, and One Call payloads when not in mock mode |
 | **Mocks** | Fixtures + simulated latency; see [`src/mocks/README.md`](src/mocks/README.md) |
 
@@ -157,14 +157,20 @@ sky-scope/
 ├── api/
 │   └── openweather.ts          # Vercel Function: OpenWeather proxy (holds the API key)
 ├── public/
+│   └── theme.js                # Sets the light/dark/high-contrast theme before first paint
 └── src/
     ├── main.tsx                # React bootstrap
     ├── App.tsx                 # Root component
     ├── vite-env.d.ts
-    ├── components/             # React components + *.module.css
+    ├── components/             # Presentational React components + *.module.css
+    ├── hooks/
+    │   ├── useWeather.ts       # Page state: location on load, city search, status
+    │   └── weatherMessages.ts  # Typed errors → Portuguese messages
     ├── lib/
     │   ├── weatherApi.ts       # Geocode, reverse geocode, One Call, city/coords flows
     │   ├── geolocation.ts      # Browser Geolocation + short-lived session cache
+    │   ├── formatWeather.ts    # API payload → strings shown on the page
+    │   ├── errors.ts           # Typed errors thrown by the weather client
     │   ├── types.ts            # API-aligned TypeScript types
     │   ├── cache/              # sessionStorage TTL helpers + cache key builders
     │   └── openWeather/        # Config, URL builders, fetch helper
