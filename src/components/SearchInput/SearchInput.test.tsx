@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import layoutStyles from '../PageContainerContent/PageContainerContent.module.css';
+
 import { SearchInput } from './SearchInput.js';
 
 afterEach(() => {
@@ -53,5 +55,36 @@ describe('SearchInput', () => {
 
     expect(input.disabled).toBe(true);
     expect(button.disabled).toBe(true);
+  });
+
+  it('highlights the input and the button while the input has focus', () => {
+    const { input, button } = setup();
+    expect(input.className).not.toContain(layoutStyles.pageContainerContent__input_focused);
+
+    fireEvent.focus(input);
+    expect(input.className).toContain(layoutStyles.pageContainerContent__input_focused);
+    expect(button.className).toContain(layoutStyles.pageContainerContent__searchIcon_focused);
+
+    fireEvent.blur(input);
+    expect(input.className).not.toContain(layoutStyles.pageContainerContent__input_focused);
+    expect(button.className).not.toContain(layoutStyles.pageContainerContent__searchIcon_focused);
+  });
+
+  it('highlights the button while the mouse is over it', () => {
+    const { button } = setup();
+
+    fireEvent.mouseEnter(button);
+    expect(button.className).toContain(layoutStyles.pageContainerContent__searchIcon_hover);
+
+    fireEvent.mouseLeave(button);
+    expect(button.className).not.toContain(layoutStyles.pageContainerContent__searchIcon_hover);
+  });
+
+  it('ignores clicks while busy', () => {
+    const { button, onSearch } = setup(true);
+
+    fireEvent.click(button);
+
+    expect(onSearch).not.toHaveBeenCalled();
   });
 });

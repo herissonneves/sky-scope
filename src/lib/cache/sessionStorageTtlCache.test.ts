@@ -89,4 +89,11 @@ describe('sessionStorageTtlCache', () => {
 
     expect(() => writeSessionStorageCache('k', 'v', 1000)).not.toThrow();
   });
+
+  it('is a no-op where sessionStorage does not exist (e.g. server-side)', () => {
+    vi.stubGlobal('sessionStorage', undefined);
+
+    expect(() => writeSessionStorageCache('k', 'v', 1000)).not.toThrow();
+    expect(readSessionStorageCache('k')).toBeNull();
+  });
 });
