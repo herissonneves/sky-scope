@@ -64,8 +64,10 @@ Copy `.env.example` to `.env` and set:
 |----------|-------------|
 | `OPEN_WEATHER_API_KEY` | OpenWeatherMap API key, read only on the server by the `/api/openweather` proxy (not required when mocks are enabled) |
 | `VITE_USE_MOCK_API` | Set to `true` to use built-in mock responses instead of the network |
-| `OPEN_WEATHER_DAILY_LIMIT` | Optional. Max calls the proxy sends to OpenWeather per UTC day (default `1000`) |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the daily limit global |
+| `OPEN_WEATHER_DAILY_LIMIT` | Optional. Max One Call requests the proxy sends to OpenWeather per UTC day (default `1000`) |
+| `OPEN_WEATHER_IP_LIMIT_PER_MINUTE` | Optional. Max proxy requests per client IP per minute (default `20`) |
+| `OPEN_WEATHER_IP_LIMIT_PER_DAY` | Optional. Max proxy requests per client IP per UTC day (default `200`) |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the limits global |
 
 ```env
 OPEN_WEATHER_API_KEY=your_key_here
@@ -80,9 +82,18 @@ VITE_USE_MOCK_API=false
 2. In **Settings → Environment Variables**, add `OPEN_WEATHER_API_KEY`.
 3. Deploy. `api/openweather.ts` becomes a Vercel Function at `/api/openweather`.
 
-The proxy only forwards the three endpoints the app uses and stops at **1000 OpenWeather calls per UTC day** (it answers `429` after that). Successful responses also carry `Cache-Control: s-maxage=600`, so the Vercel CDN serves repeated lookups for 10 minutes without spending calls.
+The proxy protects the OpenWeather quota in layers:
 
-Serverless instances don't share memory, so for a hard global limit connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counter automatically. Without them each instance counts on its own. If Redis is configured but unreachable, the proxy refuses calls (`503`) instead of risking going over the limit.
+- **Validation.** Only the three endpoints the app uses are allowed, and each has its own parameter rules (city name up to 100 characters, `limit` 1 to 5, valid latitude and longitude). Anything else is dropped or answered with `400`. Requests that a browser marks as coming from another site get `403`.
+- **Rounded coordinates.** Latitude and longitude are rounded to 2 decimals (about 1 km) in the browser and again in the proxy, so the exact position never leaves the device and nearby users share cache entries.
+- **Per-IP limit.** Each client IP can make 20 requests per minute and 200 per UTC day (`429` after that), so one client can't use up the quota for everyone.
+- **Daily cap.** At most **1000 One Call requests per UTC day** reach OpenWeather (`429` after that). Geocoding has its own free quota and is only covered by the per-IP limit.
+- **CDN cache.** Successful responses carry `Cache-Control`: 10 minutes for current weather and 24 hours for geocoding, so the Vercel CDN answers repeated lookups without spending calls.
+- **Timeouts.** OpenWeather gets 5 seconds and Redis 2 seconds; the browser gives up after 10 seconds.
+
+Serverless instances don't share memory, so for hard global limits connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counters automatically. Without them each instance counts on its own. If Redis is configured but unreachable, slow, or answers something unexpected, the proxy refuses calls (`503`) instead of risking going over the limit.
+
+**Logs.** Every request writes one JSON line with `"event":"openweather_proxy"` (endpoint, status, upstream status, daily count, duration) to the Vercel function logs; server-side failures go to the error log with their cause. When the daily count reaches 80% of the cap, the proxy logs `"event":"openweather_quota_warning"`, which you can alert on with a Vercel log drain or a log search.
 
 One Call 3.0 is billed per call, so as a second safeguard also set a **daily call limit** in your [OpenWeather billing plan](https://home.openweathermap.org/subscriptions).
 

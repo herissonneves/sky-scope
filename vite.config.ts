@@ -10,10 +10,23 @@ function openWeatherDevProxy(): Plugin {
     name: 'openweather-dev-proxy',
     configureServer(server) {
       server.middlewares.use('/api/openweather', async (req, res) => {
-        const response = await openWeatherProxy(new Request(`http://localhost${req.originalUrl}`));
-        res.statusCode = response.status;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(await response.text());
+        try {
+          const headers = new Headers();
+          for (const [name, value] of Object.entries(req.headers)) {
+            if (typeof value === 'string') headers.set(name, value);
+          }
+          const response = await openWeatherProxy(
+            new Request(`http://localhost${req.originalUrl}`, { headers }),
+          );
+          res.statusCode = response.status;
+          response.headers.forEach((value, name) => res.setHeader(name, value));
+          res.end(await response.text());
+        } catch (error) {
+          server.config.logger.error(`[openweather-dev-proxy] ${String(error)}`);
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ message: 'Dev proxy error' }));
+        }
       });
     },
   };

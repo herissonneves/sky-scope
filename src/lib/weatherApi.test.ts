@@ -104,7 +104,9 @@ describe('fetchWeatherData', () => {
   });
 
   it('surfaces the daily-limit message from the proxy', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({}, { status: 429 }));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ message: 'Daily API call limit reached' }, { status: 429 }),
+    );
 
     await expect(fetchWeatherData(1, 2)).rejects.toThrow('Limite diário de consultas atingido');
   });
@@ -198,8 +200,8 @@ describe('fetchCityWeather', () => {
     });
 
     const weatherUrl = new URL(String(fetchMock.mock.calls[1][0]), 'https://sky-scope.test');
-    expect(weatherUrl.searchParams.get('lat')).toBe(String(recifeGeo.lat));
-    expect(weatherUrl.searchParams.get('lon')).toBe(String(recifeGeo.lon));
+    expect(weatherUrl.searchParams.get('lat')).toBe('-8.05');
+    expect(weatherUrl.searchParams.get('lon')).toBe('-34.88');
   });
 
   it('throws a friendly error when no city matches', async () => {
