@@ -3,26 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script>
-      // Follow the system: light or dark, and the high-contrast variant when asked for.
-      (function () {
-        var scheme = matchMedia('(prefers-color-scheme: light)');
-        var contrast = matchMedia('(prefers-contrast: more)');
-        function apply() {
-          document.documentElement.dataset.theme =
-            (scheme.matches ? 'light' : 'dark') + (contrast.matches ? '-high-contrast' : '');
-        }
-        apply();
-        scheme.addEventListener('change', apply);
-        contrast.addEventListener('change', apply);
-      })();
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap"
-      rel="stylesheet"
-    />
+    <script src="/theme.js"></script>
     <title>Sky Scope</title>
   </head>
 
