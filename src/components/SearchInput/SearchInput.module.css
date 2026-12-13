@@ -21,7 +21,6 @@
   border-radius: 0.5rem;
   background-color: var(--md-sys-color-surface, #f9f9ff);
   color: var(--md-sys-color-on-surface, #1a1b20);
-  outline: none;
   transition: border-color 0.2s ease;
   box-sizing: border-box;
 }
@@ -44,4 +43,34 @@
   color: var(--md-sys-color-on-surface-variant, #44474f);
   transition: color 0.2s ease;
   border-radius: 0.25rem;
+}
+
+/* States (pure CSS: no React state needed for focus and hover) */
+.searchInput__input:focus {
+  border-color: var(--md-sys-color-primary, #435e91);
+}
+
+/* Visible focus ring for keyboard users (WCAG 2.4.7 / 2.4.11). */
+.searchInput__input:focus-visible {
+  outline: 0.125rem solid var(--md-sys-color-primary, #435e91);
+  outline-offset: 0.125rem;
+}
+
+.searchInput:focus-within .searchInput__searchIcon {
+  color: var(--md-sys-color-primary, #435e91);
+}
+
+.searchInput__searchIcon:hover {
+  color: var(--md-sys-color-primary, #435e91);
+  background-color: var(--md-sys-color-primary-container, #d8e2ff);
+}
+
+.searchInput__searchIcon:focus-visible {
+  outline: 0.125rem solid var(--md-sys-color-primary, #435e91);
+  outline-offset: 0.125rem;
+}
+
+.searchInput__searchIcon[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
 }

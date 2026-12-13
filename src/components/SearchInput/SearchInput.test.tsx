@@ -1,29 +1,33 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import layoutStyles from '../PageContainerContent/PageContainerContent.module.css';
-
 import { SearchInput } from './SearchInput.js';
 
 afterEach(() => {
   cleanup();
 });
 
-function setup(disabled = false) {
+function setup(busy?: boolean) {
   const onChange = vi.fn();
   const onSearch = vi.fn();
-  render(
-    <SearchInput value="Recife" onChange={onChange} onSearch={onSearch} disabled={disabled} />,
-  );
+  render(<SearchInput value="Recife" onChange={onChange} onSearch={onSearch} busy={busy} />);
   return {
     onChange,
     onSearch,
-    input: screen.getByPlaceholderText<HTMLInputElement>('Digite o nome da cidade...'),
+    form: screen.getByRole('search'),
+    input: screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome da cidade' }),
     button: screen.getByRole<HTMLButtonElement>('button', { name: 'Pesquisar cidade' }),
   };
 }
 
 describe('SearchInput', () => {
+  it('is a search landmark with a labelled field', () => {
+    const { input } = setup();
+
+    expect(input.placeholder).toBe('Digite o nome da cidade...');
+    expect(input.id).not.toBe('');
+  });
+
   it('reports typed text', () => {
     const { input, onChange } = setup();
 
@@ -32,13 +36,11 @@ describe('SearchInput', () => {
     expect(onChange).toHaveBeenCalledWith('Olinda');
   });
 
-  it('searches on Enter but not on other keys', () => {
-    const { input, onSearch } = setup();
+  it('searches when the form is submitted (Enter in the field)', () => {
+    const { form, onSearch } = setup();
 
-    fireEvent.keyDown(input, { key: 'a' });
-    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.submit(form);
 
-    fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSearch).toHaveBeenCalledTimes(1);
   });
 
@@ -50,41 +52,34 @@ describe('SearchInput', () => {
     expect(onSearch).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the input and button while busy', () => {
-    const { input, button } = setup(true);
+  it('is not busy by default', () => {
+    const { form, button } = setup();
 
-    expect(input.disabled).toBe(true);
-    expect(button.disabled).toBe(true);
+    expect(form.getAttribute('aria-busy')).toBe('false');
+    expect(button.getAttribute('aria-disabled')).toBe('false');
   });
 
-  it('highlights the input and the button while the input has focus', () => {
-    const { input, button } = setup();
-    expect(input.className).not.toContain(layoutStyles.pageContainerContent__input_focused);
+  it('keeps the field and button focusable while busy, but marks them busy', () => {
+    const { form, input, button } = setup(true);
 
-    fireEvent.focus(input);
-    expect(input.className).toContain(layoutStyles.pageContainerContent__input_focused);
-    expect(button.className).toContain(layoutStyles.pageContainerContent__searchIcon_focused);
-
-    fireEvent.blur(input);
-    expect(input.className).not.toContain(layoutStyles.pageContainerContent__input_focused);
-    expect(button.className).not.toContain(layoutStyles.pageContainerContent__searchIcon_focused);
+    expect(input.disabled).toBe(false);
+    expect(button.disabled).toBe(false);
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('highlights the button while the mouse is over it', () => {
-    const { button } = setup();
+  it('ignores submits and clicks while busy', () => {
+    const { form, button, onSearch } = setup(true);
 
-    fireEvent.mouseEnter(button);
-    expect(button.className).toContain(layoutStyles.pageContainerContent__searchIcon_hover);
-
-    fireEvent.mouseLeave(button);
-    expect(button.className).not.toContain(layoutStyles.pageContainerContent__searchIcon_hover);
-  });
-
-  it('ignores clicks while busy', () => {
-    const { button, onSearch } = setup(true);
-
+    fireEvent.submit(form);
     fireEvent.click(button);
 
     expect(onSearch).not.toHaveBeenCalled();
+  });
+
+  it('hides the icon from screen readers', () => {
+    const { button } = setup();
+
+    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 });

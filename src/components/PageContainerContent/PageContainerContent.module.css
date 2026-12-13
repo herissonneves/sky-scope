@@ -53,26 +53,3 @@
 .pageContainerContent__result_default {
   color: var(--md-sys-color-on-surface, #1a1b20);
 }
-
-/* Input de busca - estados de foco (BEM) */
-.pageContainerContent__input {
-  border-color: var(--md-sys-color-outline, #74777f);
-}
-
-.pageContainerContent__input_focused {
-  border-color: var(--md-sys-color-primary, #435e91);
-}
-
-/* Ícone de busca - estados de foco e hover (BEM) */
-.pageContainerContent__searchIcon {
-  color: var(--md-sys-color-on-surface-variant, #44474f);
-}
-
-.pageContainerContent__searchIcon_focused {
-  color: var(--md-sys-color-primary, #435e91);
-}
-
-.pageContainerContent__searchIcon_hover {
-  color: var(--md-sys-color-primary, #435e91);
-  background-color: var(--md-sys-color-primary-container, #d8e2ff);
-}

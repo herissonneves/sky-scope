@@ -4,8 +4,9 @@ import styles from './PageContainer.module.css';
 
 export function PageContainer() {
   return (
-    <div className={styles.pageContainer}>
+    <main className={styles.pageContainer}>
+      <h1 className="visually-hidden">Sky Scope: clima atual</h1>
       <PageContainerContent />
-    </div>
+    </main>
   );
 }

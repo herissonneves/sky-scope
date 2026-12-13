@@ -19,11 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Proxy logs** — one JSON log line per request and a warning at 80% of the daily cap.
 - **Timeouts** — 5 s for OpenWeather and 2 s for Redis in the proxy, 10 s in the browser.
 
+- **Accessibility** — status messages, errors and a one-line weather summary are announced to screen readers (`role="status"`); the search is a labelled `role="search"` form; the page has a `<main>` landmark and an `<h1>`; keyboard focus is always visible; transitions respect `prefers-reduced-motion`; the high-contrast themes follow `prefers-contrast: more`.
+- **Accessibility checks** — `eslint-plugin-jsx-a11y` in lint and axe-core tests on the main states of the page.
+
 ### Changed
 
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
 - Coordinates are rounded to 2 decimals (about 1 km) in the browser and the proxy, for privacy and better CDN cache hits.
 - Geocoding responses are cached for 24 hours at the edge.
+- The search stays usable while the location loads; a city the user searches for wins over the location. During a search the field stays focused and editable (it used to be disabled, which dropped keyboard focus), and a second submit is ignored.
+- Focus and hover styles of the search are plain CSS (`:focus-visible`, `:focus-within`, `:hover`) instead of React state.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 
 ### Fixed

@@ -1,22 +1,71 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App.js';
 import pageStyles from './components/PageContainer/PageContainer.module.css';
+import { fetchCityWeather } from './lib/index.js';
+import { recifeGeo, recifeWeather } from './test/fixtures.js';
 
 vi.mock('./lib/geolocation.js', () => ({ getCachedGeolocation: vi.fn(async () => null) }));
+vi.mock('./lib/index.js', () => ({
+  fetchCityWeather: vi.fn(),
+  fetchWeatherForCoordinates: vi.fn(),
+}));
 
 afterEach(() => {
   cleanup();
 });
 
+/** Runs axe on the page. Contrast needs real layout and colours, which jsdom doesn't have. */
+async function axeViolations(container: Element): Promise<string[]> {
+  const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+  return results.violations.map((v) => `${v.id}: ${v.help}`);
+}
+
+async function search(city: string) {
+  await waitFor(() => expect(screen.getByRole('search').getAttribute('aria-busy')).toBe('false'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nome da cidade' }), {
+    target: { value: city },
+  });
+  fireEvent.submit(screen.getByRole('search'));
+}
+
 describe('App', () => {
-  it('renders the search inside the page container', async () => {
+  it('renders the search inside the main landmark, under a heading', async () => {
+    render(<App />);
+
+    const input = await screen.findByRole('textbox', { name: 'Nome da cidade' });
+    const main = screen.getByRole('main');
+    expect(main.className).toBe(pageStyles.pageContainer);
+    expect(main.contains(input)).toBe(true);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Sky Scope: clima atual');
+  });
+
+  it('has no axe violations on load', async () => {
+    const { container } = render(<App />);
+    await screen.findByRole('search');
+
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('has no axe violations with the weather shown', async () => {
+    vi.mocked(fetchCityWeather).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
     const { container } = render(<App />);
 
-    const input = await screen.findByPlaceholderText('Digite o nome da cidade...');
-    const page = container.firstElementChild;
-    expect(page?.className).toBe(pageStyles.pageContainer);
-    expect(page?.contains(input)).toBe(true);
+    await search('Recife');
+    await screen.findByText('30°C');
+
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('has no axe violations with an error shown', async () => {
+    vi.mocked(fetchCityWeather).mockRejectedValue(new Error('boom'));
+    const { container } = render(<App />);
+
+    await search('Recife');
+    await screen.findByText('Erro ao buscar dados: boom');
+
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
