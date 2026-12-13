@@ -1,8 +1,8 @@
 /**
  * Public OpenWeatherMap integration: geocoding, One Call 3.0, and a combined city / coordinates lookup.
  *
- * Behaviour is driven by `VITE_USE_MOCK_API` and `VITE_OPEN_WEATHER_API_KEY` (see `.env.example`).
- * Live requests use HTTPS endpoints defined in `./openWeather/urls.js`.
+ * Behaviour is driven by `VITE_USE_MOCK_API` (see `.env.example`). Live requests go through the
+ * `/api/openweather` proxy (see `./openWeather/urls.js`), which holds the API key on the server.
  *
  * **Caching:** when not in mock mode, successful JSON responses are stored in `sessionStorage`
  * with TTL (see {@link ./cache/sessionStorageTtlCache.js}). Mock responses are not cached so
@@ -21,15 +21,10 @@ import {
   buildReverseGeocodingCacheKey,
   buildWeatherCacheKey,
 } from './cache/weatherApiCacheKeys.js';
-import {
-  getOpenWeatherApiKey,
-  isOpenWeatherMockMode,
-  requireOpenWeatherApiKey,
-} from './openWeather/config.js';
+import { isOpenWeatherMockMode } from './openWeather/config.js';
 import { fetchOpenWeatherJson } from './openWeather/fetchJson.js';
 import { buildGeocodingDirectUrl, buildOneCallUrl, buildReverseGeocodingUrl } from './openWeather/urls.js';
 import type {
-  ApiKeyValidationResult,
   CityWeatherSnapshot,
   GeoLocationResult,
   WeatherData,
@@ -48,22 +43,6 @@ function fallbackGeoForCoordinates(lat: number, lon: number): GeoLocationResult 
     lon,
     country: '',
   };
-}
-
-/**
- * Whether the app may call the real API: mock mode always passes; otherwise an API key must be set.
- */
-export function validateApiKey(): ApiKeyValidationResult {
-  if (isOpenWeatherMockMode()) {
-    return { valid: true };
-  }
-  if (!getOpenWeatherApiKey()) {
-    return {
-      valid: false,
-      error: 'Erro: API key não configurada. Verifique o arquivo .env',
-    };
-  }
-  return { valid: true };
 }
 
 /**
@@ -86,8 +65,7 @@ export async function fetchCityCoordinates(cityName: string): Promise<GeoLocatio
     return cachedGeo;
   }
 
-  const appid = requireOpenWeatherApiKey();
-  const url = buildGeocodingDirectUrl(query, GEO_RESULTS_LIMIT, appid);
+  const url = buildGeocodingDirectUrl(query, GEO_RESULTS_LIMIT);
   const geoResults = await fetchOpenWeatherJson<GeoLocationResult[]>(
     url,
     'Erro na requisição de geolocalização',
@@ -110,8 +88,7 @@ export async function fetchWeatherData(lat: number, lon: number): Promise<Weathe
     return cachedWeather;
   }
 
-  const appid = requireOpenWeatherApiKey();
-  const url = buildOneCallUrl(lat, lon, appid);
+  const url = buildOneCallUrl(lat, lon);
   const weather = await fetchOpenWeatherJson<WeatherData>(url, 'Erro na requisição do clima');
   writeSessionStorageCache(weatherCacheKey, weather, DEFAULT_WEATHER_CACHE_TTL_MS);
   return weather;
@@ -133,8 +110,7 @@ export async function fetchReverseGeocoding(lat: number, lon: number): Promise<G
     return cached;
   }
 
-  const appid = requireOpenWeatherApiKey();
-  const url = buildReverseGeocodingUrl(lat, lon, REVERSE_GEO_LIMIT, appid);
+  const url = buildReverseGeocodingUrl(lat, lon, REVERSE_GEO_LIMIT);
   const rows = await fetchOpenWeatherJson<GeoLocationResult[]>(
     url,
     'Erro na geocodificação reversa',

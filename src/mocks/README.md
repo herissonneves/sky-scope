@@ -10,7 +10,7 @@ Set the following in your `.env` file (see `.env.example`):
 VITE_USE_MOCK_API=true
 ```
 
-The flag is read at build time via Vite (`import.meta.env`). You do not need `VITE_OPEN_WEATHER_API_KEY` for local UI flows while mocks are enabled.
+The flag is read at build time via Vite (`import.meta.env`). You do not need `OPEN_WEATHER_API_KEY` for local UI flows while mocks are enabled.
 
 ## Supported city searches
 

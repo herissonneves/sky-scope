@@ -60,15 +60,23 @@ Copy `.env.example` to `.env` and set:
 
 | Variable | Description |
 |----------|-------------|
-| `VITE_OPEN_WEATHER_API_KEY` | OpenWeatherMap API key (not required when mocks are enabled) |
+| `OPEN_WEATHER_API_KEY` | OpenWeatherMap API key, read only on the server by the `/api/openweather` proxy (not required when mocks are enabled) |
 | `VITE_USE_MOCK_API` | Set to `true` to use built-in mock responses instead of the network |
 
 ```env
-VITE_OPEN_WEATHER_API_KEY=your_key_here
+OPEN_WEATHER_API_KEY=your_key_here
 VITE_USE_MOCK_API=false
 ```
 
-> **Security note:** every `VITE_*` variable is embedded in the JavaScript bundle, so the API key is visible to anyone who opens the deployed site. One Call 3.0 is billed per call, so in the [OpenWeather billing settings](https://home.openweathermap.org/subscriptions) set a **daily call limit** (e.g. 1,000, the free tier) to cap your costs, and rotate the key if it leaks. Fully hiding the key requires a small server-side proxy.
+> **Why no `VITE_` prefix:** `VITE_*` variables are embedded in the public JavaScript bundle. The browser calls `/api/openweather` instead, and that function (`api/openweather.ts`) adds the key on the server. During `pnpm dev`, Vite serves the same function, so no extra tooling is needed.
+
+### Deploy (Vercel)
+
+1. Import the repository in Vercel (the Vite preset is detected automatically).
+2. In **Settings → Environment Variables**, add `OPEN_WEATHER_API_KEY`.
+3. Deploy. `api/openweather.ts` becomes a Vercel Function at `/api/openweather`.
+
+The proxy only forwards the three endpoints the app uses. One Call 3.0 is billed per call, so also set a **daily call limit** in your [OpenWeather billing plan](https://home.openweathermap.org/subscriptions).
 
 ---
 
@@ -116,6 +124,8 @@ sky-scope/
 ├── vite.config.ts
 ├── eslint.config.js
 ├── tsconfig.json
+├── api/
+│   └── openweather.ts          # Vercel Function: OpenWeather proxy (holds the API key)
 ├── public/
 └── src/
     ├── main.tsx                # React bootstrap

@@ -1,38 +1,30 @@
 /**
- * URL builders for OpenWeatherMap HTTP endpoints (query params encoded via URLSearchParams).
+ * URL builders for OpenWeatherMap endpoints, routed through the `/api/openweather` proxy
+ * (see `api/openweather.ts`), which adds the API key on the server.
  */
 
-const GEO_DIRECT = 'https://api.openweathermap.org/geo/1.0/direct';
-const GEO_REVERSE = 'https://api.openweathermap.org/geo/1.0/reverse';
-const ONECALL_3 = 'https://api.openweathermap.org/data/3.0/onecall';
+const PROXY = '/api/openweather';
 
-export function buildGeocodingDirectUrl(cityQuery: string, limit: number, appid: string): string {
-  return `${GEO_DIRECT}?${new URLSearchParams({
-    q: cityQuery,
-    limit: String(limit),
-    appid,
-  })}`;
+function buildProxyUrl(endpoint: string, params: Record<string, string>): string {
+  return `${PROXY}?${new URLSearchParams({ endpoint, ...params })}`;
 }
 
-export function buildReverseGeocodingUrl(
-  lat: number,
-  lon: number,
-  limit: number,
-  appid: string,
-): string {
-  return `${GEO_REVERSE}?${new URLSearchParams({
+export function buildGeocodingDirectUrl(cityQuery: string, limit: number): string {
+  return buildProxyUrl('geo/1.0/direct', { q: cityQuery, limit: String(limit) });
+}
+
+export function buildReverseGeocodingUrl(lat: number, lon: number, limit: number): string {
+  return buildProxyUrl('geo/1.0/reverse', {
     lat: String(lat),
     lon: String(lon),
     limit: String(limit),
-    appid,
-  })}`;
+  });
 }
 
-export function buildOneCallUrl(lat: number, lon: number, appid: string): string {
-  return `${ONECALL_3}?${new URLSearchParams({
+export function buildOneCallUrl(lat: number, lon: number): string {
+  return buildProxyUrl('data/3.0/onecall', {
     lat: String(lat),
     lon: String(lon),
-    appid,
     exclude: 'minutely,hourly,daily,alerts',
-  })}`;
+  });
 }

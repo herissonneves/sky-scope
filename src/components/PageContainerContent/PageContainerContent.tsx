@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { getCachedGeolocation } from '../../lib/geolocation.js';
-import {
-  fetchCityWeather,
-  fetchWeatherForCoordinates,
-  validateApiKey,
-} from '../../lib/index.js';
+import { fetchCityWeather, fetchWeatherForCoordinates } from '../../lib/index.js';
 import type { GeoLocationResult, WeatherData } from '../../lib/types.js';
 import { CityLabel } from '../CityLabel/CityLabel.js';
 import { DetailsCardsContainer } from '../DetailsCardsContainer/DetailsCardsContainer.js';
@@ -91,11 +87,6 @@ export function PageContainerContent() {
     let cancelled = false;
 
     const loadLocationWeather = async () => {
-      const apiValidation = validateApiKey();
-      if (!apiValidation.valid) {
-        return;
-      }
-
       setBusy(true);
       showResult('Obtendo localização...', 'default');
 
@@ -138,12 +129,6 @@ export function PageContainerContent() {
     const cityName = query.trim();
     if (!cityName) {
       showResult('Por favor, digite o nome de uma cidade.', 'error');
-      return;
-    }
-
-    const apiValidation = validateApiKey();
-    if (!apiValidation.valid) {
-      showResult(apiValidation.error, 'error');
       return;
     }
 
