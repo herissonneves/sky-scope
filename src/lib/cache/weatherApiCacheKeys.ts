@@ -3,6 +3,8 @@
  * Keys are namespaced by type so geocoding and One Call payloads never collide.
  */
 
+import { formatCoordinate } from '../openWeather/urls.js';
+
 /**
  * Geocoding cache key: normalised query (trim + lower case) so case-only differences hit the same entry.
  */
@@ -11,16 +13,16 @@ export function buildGeocodingCacheKey(normalisedQuery: string): string {
 }
 
 /**
- * One Call cache key: coordinates rounded to 4 decimals (~11 m) — enough to match the same place
- * without fragmenting the cache on floating noise.
+ * One Call cache key: coordinates rounded the same way as the request (2 decimals, about 1 km),
+ * so every position that produces the same request shares one entry.
  */
 export function buildWeatherCacheKey(lat: number, lon: number): string {
-  return `weather:${lat.toFixed(4)}:${lon.toFixed(4)}`;
+  return `weather:${formatCoordinate(lat)}:${formatCoordinate(lon)}`;
 }
 
 /**
  * Reverse geocoding cache key: same rounding as weather so one place → one label cache entry.
  */
 export function buildReverseGeocodingCacheKey(lat: number, lon: number): string {
-  return `reverse:${lat.toFixed(4)}:${lon.toFixed(4)}`;
+  return `reverse:${formatCoordinate(lat)}:${formatCoordinate(lon)}`;
 }

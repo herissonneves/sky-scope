@@ -14,6 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tests** — Vitest suite for the API client, session cache, geolocation, UI and the `/api/openweather` proxy (daily limit, Redis counter, cache headers), with `fetch` and Redis mocked.
 - **Test coverage** — 100% of statements, branches, functions and lines across `src/` and `api/`; CI fails below 95%.
 - **CI** — GitHub Actions workflow running lint, typecheck, tests and build on pull requests and `main`.
+- **Per-IP limit** — the proxy allows 20 requests per minute and 200 per UTC day per client IP (`OPEN_WEATHER_IP_LIMIT_PER_MINUTE`, `OPEN_WEATHER_IP_LIMIT_PER_DAY`), so one client can't use up the shared quota.
+- **Parameter validation** — the proxy checks each endpoint's parameters, forwards only those, and rejects cross-site browser requests.
+- **Proxy logs** — one JSON log line per request and a warning at 80% of the daily cap.
+- **Timeouts** — 5 s for OpenWeather and 2 s for Redis in the proxy, 10 s in the browser.
+
+### Changed
+
+- The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
+- Coordinates are rounded to 2 decimals (about 1 km) in the browser and the proxy, for privacy and better CDN cache hits.
+- Geocoding responses are cached for 24 hours at the edge.
+- The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
+
+### Fixed
+
+- The rate limiter now fails closed when Redis answers `200` with an error per command, or when `OPEN_WEATHER_DAILY_LIMIT` is not a valid number (it previously let every call through).
+- The dev proxy in `vite.config.ts` no longer leaves a request hanging when the function throws, and forwards response headers.
 
 ## [1.0.0] - 2026-03-28
 

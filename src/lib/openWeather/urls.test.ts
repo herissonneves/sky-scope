@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildGeocodingDirectUrl, buildOneCallUrl, buildReverseGeocodingUrl } from './urls.js';
+import {
+  buildGeocodingDirectUrl,
+  buildOneCallUrl,
+  buildReverseGeocodingUrl,
+  formatCoordinate,
+} from './urls.js';
 
 function parse(url: string) {
   const parsed = new URL(url, 'https://sky-scope.test');
@@ -38,12 +43,30 @@ describe('OpenWeather proxy URLs', () => {
     });
   });
 
-  it('builds a One Call URL that only asks for current conditions', () => {
+  it('builds a One Call URL (the proxy adds `exclude`)', () => {
     expect(parse(buildOneCallUrl(-8.05, -34.88)).params).toEqual({
       endpoint: 'data/3.0/onecall',
       lat: '-8.05',
       lon: '-34.88',
-      exclude: 'minutely,hourly,daily,alerts',
     });
+  });
+
+  it('rounds coordinates to 2 decimals so the exact position never leaves the browser', () => {
+    expect(parse(buildOneCallUrl(-8.047562, -34.876964)).params).toMatchObject({
+      lat: '-8.05',
+      lon: '-34.88',
+    });
+    expect(parse(buildReverseGeocodingUrl(-0.001, 10, 1)).params).toMatchObject({
+      lat: '0',
+      lon: '10',
+    });
+  });
+});
+
+describe('formatCoordinate', () => {
+  it('keeps at most 2 decimals and drops trailing zeros', () => {
+    expect(formatCoordinate(1.005)).toBe('1');
+    expect(formatCoordinate(1.234)).toBe('1.23');
+    expect(formatCoordinate(-0.004)).toBe('0');
   });
 });
