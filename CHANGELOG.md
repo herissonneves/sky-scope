@@ -5,6 +5,13 @@ All notable changes to **Sky Scope** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Daily API cap** — the `/api/openweather` proxy sends at most 1000 calls per UTC day to OpenWeather (`OPEN_WEATHER_DAILY_LIMIT`), answering `429` after that. The counter uses Upstash Redis when configured so it holds across serverless instances.
+- **CDN caching** — successful proxy responses are cached for 10 minutes at the Vercel edge.
+
 ## [1.0.0] - 2026-03-28
 
 First stable release of the portfolio weather app.
