@@ -20,6 +20,7 @@ The UI uses **CSS Modules** and global **design tokens** (light/dark and contras
 - **Local weather on load** — after you allow location, the app resolves coordinates, reverse-geocodes a place label, and fetches current weather (same cards as search)
 - **City search** — forward geocoding, then weather for the first valid hit
 - **Session-scoped caching** — successful API JSON is stored in `sessionStorage` with a TTL to cut duplicate calls (not used for mock responses)
+- **Accessible** — screen readers hear progress, errors and a weather summary; labelled search landmark; visible keyboard focus; follows the system's light/dark, high-contrast and reduced-motion settings (checked with `eslint-plugin-jsx-a11y` and axe-core tests)
 - **Optional mock mode** — no key or network required for local demos (see [`src/mocks/README.md`](src/mocks/README.md))
 
 ---
