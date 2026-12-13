@@ -93,11 +93,6 @@ export interface WeatherData {
   current: WeatherCurrent;
 }
 
-/** Outcome of checking whether the app can call OpenWeatherMap (key present when not in mock mode). */
-export type ApiKeyValidationResult =
-  | { valid: true }
-  | { valid: false; error: string };
-
 /** Geocoding pick plus One Call payload returned by `fetchCityWeather`. */
 export interface CityWeatherSnapshot {
   geo: GeoLocationResult;
