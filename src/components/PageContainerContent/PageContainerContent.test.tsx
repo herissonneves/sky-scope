@@ -1,17 +1,33 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCachedGeolocation } from '../../lib/geolocation.js';
 import { fetchCityWeather, fetchWeatherForCoordinates } from '../../lib/index.js';
+import type { WeatherCurrent } from '../../lib/types.js';
 import { recifeGeo, recifeWeather } from '../../test/fixtures.js';
 
 import { PageContainerContent } from './PageContainerContent.js';
+import styles from './PageContainerContent.module.css';
 
 vi.mock('../../lib/geolocation.js', () => ({ getCachedGeolocation: vi.fn() }));
 vi.mock('../../lib/index.js', () => ({
   fetchCityWeather: vi.fn(),
   fetchWeatherForCoordinates: vi.fn(),
 }));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function input() {
+  return screen.getByPlaceholderText<HTMLInputElement>('Digite o nome da cidade...');
+}
 
 function search(city: string) {
   fireEvent.change(screen.getByPlaceholderText('Digite o nome da cidade...'), {
@@ -105,5 +121,151 @@ describe('PageContainerContent', () => {
         'Erro ao buscar dados: Limite diário de consultas atingido. Tente novamente amanhã.',
       ),
     ).toBeTruthy();
+  });
+
+  it('shows progress and disables the search while locating the user', async () => {
+    const position = deferred<{ latitude: number; longitude: number } | null>();
+    const weather = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
+    vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
+    vi.mocked(fetchWeatherForCoordinates).mockReturnValue(weather.promise);
+    render(<PageContainerContent />);
+
+    expect(await screen.findByText('Obtendo localização...')).toBeTruthy();
+    expect(input().disabled).toBe(true);
+
+    position.resolve({ latitude: -8.05, longitude: -34.88 });
+    expect(await screen.findByText('Buscando previsão para sua localização...')).toBeTruthy();
+
+    weather.resolve({ geo: recifeGeo, weather: recifeWeather });
+    expect(await screen.findByText('30°C')).toBeTruthy();
+    expect(screen.queryByText('Buscando previsão para sua localização...')).toBeNull();
+    expect(input().disabled).toBe(false);
+  });
+
+  it('hides the status message when the user denies location access', async () => {
+    render(<PageContainerContent />);
+
+    await waitFor(() => expect(input().disabled).toBe(false));
+    expect(screen.queryByText('Obtendo localização...')).toBeNull();
+    expect(fetchWeatherForCoordinates).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new Error('Limite diário de consultas atingido.'), 'Limite diário de consultas atingido.'],
+    ['falha sem Error', 'Erro desconhecido'],
+  ])('reports errors while loading the local weather (%s)', async (error, detail) => {
+    vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
+    vi.mocked(fetchWeatherForCoordinates).mockRejectedValue(error);
+    render(<PageContainerContent />);
+
+    const message = await screen.findByText(`Erro ao carregar clima local: ${detail}`);
+    expect(message.className).toContain(styles.pageContainerContent__result_error);
+    expect(input().disabled).toBe(false);
+  });
+
+  it('ignores the location result once unmounted', async () => {
+    const position = deferred<{ latitude: number; longitude: number } | null>();
+    vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
+    const { unmount } = render(<PageContainerContent />);
+
+    unmount();
+    position.resolve({ latitude: 1, longitude: 2 });
+    await position.promise;
+
+    expect(fetchWeatherForCoordinates).not.toHaveBeenCalled();
+  });
+
+  it.each(['resolves', 'rejects'] as const)(
+    'settles quietly when the weather request %s after unmount',
+    async (outcome) => {
+      const weather = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
+      const consoleError = vi.spyOn(console, 'error');
+      vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
+      vi.mocked(fetchWeatherForCoordinates).mockReturnValue(weather.promise);
+      const { container, unmount } = render(<PageContainerContent />);
+      await waitFor(() => expect(fetchWeatherForCoordinates).toHaveBeenCalled());
+
+      unmount();
+      if (outcome === 'resolves') weather.resolve({ geo: recifeGeo, weather: recifeWeather });
+      else weather.reject(new Error('boom'));
+      await weather.promise.catch(() => undefined);
+
+      expect(container.innerHTML).toBe('');
+      expect(consoleError).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows N/A for readings missing from the API', async () => {
+    const current: Partial<WeatherCurrent> = { ...recifeWeather.current };
+    delete current.feels_like;
+    delete current.humidity;
+    delete current.wind_speed;
+    vi.mocked(fetchCityWeather).mockResolvedValue({
+      geo: recifeGeo,
+      weather: { ...recifeWeather, current: current as WeatherCurrent },
+    });
+    render(<PageContainerContent />);
+
+    search('Recife');
+
+    expect(await screen.findByText('30°C')).toBeTruthy();
+    expect(screen.getAllByText('N/A')).toHaveLength(3);
+  });
+
+  it('says the temperature is unavailable when the API has none', async () => {
+    const current = { ...recifeWeather.current, temp: undefined as unknown as number };
+    vi.mocked(fetchCityWeather).mockResolvedValue({
+      geo: recifeGeo,
+      weather: { ...recifeWeather, current },
+    });
+    render(<PageContainerContent />);
+
+    search('Recife');
+
+    const message = await screen.findByText('Dados de temperatura não disponíveis.');
+    expect(message.className).toContain(styles.pageContainerContent__result_info);
+    expect(screen.queryByText('Recife, Pernambuco, BR')).toBeNull();
+  });
+
+  it('shows the place name without state or country when they are missing', async () => {
+    vi.mocked(fetchCityWeather).mockResolvedValue({
+      geo: { name: 'Localização atual', lat: 1, lon: 2, country: '' },
+      weather: recifeWeather,
+    });
+    render(<PageContainerContent />);
+
+    search('x');
+
+    expect(await screen.findByText('Localização atual')).toBeTruthy();
+  });
+
+  it('reports unknown search errors', async () => {
+    vi.mocked(fetchCityWeather).mockRejectedValue('falha sem Error');
+    render(<PageContainerContent />);
+
+    search('Recife');
+
+    const message = await screen.findByText('Erro ao buscar dados: Erro desconhecido');
+    expect(message.className).toContain(styles.pageContainerContent__result_error);
+  });
+
+  it('disables the search while it runs and clears old results', async () => {
+    const result = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
+    vi.mocked(fetchCityWeather).mockResolvedValueOnce({ geo: recifeGeo, weather: recifeWeather });
+    vi.mocked(fetchCityWeather).mockReturnValueOnce(result.promise);
+    render(<PageContainerContent />);
+    search('Recife');
+    expect(await screen.findByText('30°C')).toBeTruthy();
+
+    search('Olinda');
+
+    expect(await screen.findByText('Buscando cidade...')).toBeTruthy();
+    expect(input().disabled).toBe(true);
+    expect(screen.queryByText('30°C')).toBeNull();
+
+    result.reject(new Error('Nenhuma cidade encontrada com esse nome.'));
+    const message = await screen.findByText('Nenhuma cidade encontrada com esse nome.');
+    expect(message.className).toContain(styles.pageContainerContent__result_info);
+    expect(input().disabled).toBe(false);
   });
 });
