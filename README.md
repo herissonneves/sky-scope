@@ -62,6 +62,8 @@ Copy `.env.example` to `.env` and set:
 |----------|-------------|
 | `OPEN_WEATHER_API_KEY` | OpenWeatherMap API key, read only on the server by the `/api/openweather` proxy (not required when mocks are enabled) |
 | `VITE_USE_MOCK_API` | Set to `true` to use built-in mock responses instead of the network |
+| `OPEN_WEATHER_DAILY_LIMIT` | Optional. Max calls the proxy sends to OpenWeather per UTC day (default `1000`) |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the daily limit global |
 
 ```env
 OPEN_WEATHER_API_KEY=your_key_here
@@ -76,7 +78,11 @@ VITE_USE_MOCK_API=false
 2. In **Settings → Environment Variables**, add `OPEN_WEATHER_API_KEY`.
 3. Deploy. `api/openweather.ts` becomes a Vercel Function at `/api/openweather`.
 
-The proxy only forwards the three endpoints the app uses. One Call 3.0 is billed per call, so also set a **daily call limit** in your [OpenWeather billing plan](https://home.openweathermap.org/subscriptions).
+The proxy only forwards the three endpoints the app uses and stops at **1000 OpenWeather calls per UTC day** (it answers `429` after that). Successful responses also carry `Cache-Control: s-maxage=600`, so the Vercel CDN serves repeated lookups for 10 minutes without spending calls.
+
+Serverless instances don't share memory, so for a hard global limit connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counter automatically. Without them each instance counts on its own. If Redis is configured but unreachable, the proxy refuses calls (`503`) instead of risking going over the limit.
+
+One Call 3.0 is billed per call, so as a second safeguard also set a **daily call limit** in your [OpenWeather billing plan](https://home.openweathermap.org/subscriptions).
 
 ---
 
