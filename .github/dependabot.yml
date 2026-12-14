@@ -15,6 +15,16 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Os tipos do Node acompanham o runtime (Node 24 em engines e no CI/Vercel).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # ESLint 10: eslint-plugin-react 7.37, eslint-plugin-import 2.32 e eslint-plugin-jsx-a11y 6.10
+      # ainda declaram suporte só até o ESLint 9 (o react quebra com getFilename). Remover quando suportarem.
+      - dependency-name: 'eslint'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@eslint/js'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
