@@ -20,7 +20,8 @@
  */
 export const DEFAULT_WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 
-const STORAGE_KEY_PREFIX = 'sky-scope:cache:v1:';
+/** Bump the version when cached payloads change shape or units (v2: One Call in metric). */
+const STORAGE_KEY_PREFIX = 'sky-scope:cache:v2:';
 
 /** Internal wire format written to `sessionStorage`. */
 export interface SessionStorageCacheEnvelope<T> {

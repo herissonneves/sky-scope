@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { jsonResponse } from '../../test/fixtures.js';
+import {
+  DailyQuotaError,
+  RateLimitedError,
+  UpstreamError,
+  WeatherTimeoutError,
+} from '../errors.js';
 
 import { fetchOpenWeatherJson } from './fetchJson.js';
 
@@ -15,59 +21,56 @@ describe('fetchOpenWeatherJson', () => {
   it('returns the parsed JSON body', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }));
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro')).resolves.toEqual({ ok: true });
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledWith('/api/x', { signal: expect.any(AbortSignal) });
   });
 
-  it('explains the daily limit when the proxy answers 429 for the daily cap', async () => {
+  it('throws DailyQuotaError when the proxy answers 429 for the daily cap', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ message: 'Daily API call limit reached' }, { status: 429 }),
     );
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro')).rejects.toThrow(
-      'Limite diário de consultas atingido. Tente novamente amanhã.',
-    );
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(DailyQuotaError);
   });
 
-  it('asks to wait a minute when the proxy answers 429 for this client', async () => {
+  it('throws RateLimitedError when the proxy answers 429 for this client', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ message: 'Too many requests from this client' }, { status: 429 }),
     );
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro')).rejects.toThrow(
-      'Muitas consultas seguidas. Aguarde um minuto e tente novamente.',
-    );
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(RateLimitedError);
   });
 
   it('treats a 429 without a JSON body as a per-client limit', async () => {
     fetchMock.mockResolvedValueOnce(new Response('busy', { status: 429 }));
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro')).rejects.toThrow(
-      'Muitas consultas seguidas.',
-    );
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(RateLimitedError);
   });
 
-  it('explains a timeout in Portuguese', async () => {
+  it('throws WeatherTimeoutError on timeout', async () => {
     fetchMock.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro')).rejects.toThrow(
-      'O serviço de clima demorou para responder. Tente novamente.',
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(
+      WeatherTimeoutError,
     );
   });
 
   it('rethrows other network errors as they are', async () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro')).rejects.toThrow('Failed to fetch');
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toThrow(TypeError);
   });
 
-  it('prefixes other HTTP errors with the given label', async () => {
+  it('throws UpstreamError with the status for other HTTP errors', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({}, { status: 503, statusText: 'Service Unavailable' }),
     );
 
-    await expect(fetchOpenWeatherJson('/api/x', 'Erro na requisição do clima')).rejects.toThrow(
-      'Erro na requisição do clima: 503 Service Unavailable',
-    );
+    const error = await fetchOpenWeatherJson('/api/x', 'One Call').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UpstreamError);
+    expect((error as UpstreamError).status).toBe(503);
+    expect((error as UpstreamError).message).toBe('One Call: 503 Service Unavailable');
+    expect((error as UpstreamError).name).toBe('UpstreamError');
   });
 });

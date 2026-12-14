@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CityNotFoundError, DailyQuotaError, UpstreamError } from '../../lib/errors.js';
 import { getCachedGeolocation } from '../../lib/geolocation.js';
 import { fetchCityWeather, fetchWeatherForCoordinates } from '../../lib/index.js';
 import type { WeatherCurrent } from '../../lib/types.js';
@@ -70,7 +71,7 @@ describe('PageContainerContent', () => {
     expect(fetchWeatherForCoordinates).toHaveBeenCalledWith(-8.05, -34.88);
   });
 
-  it('converts Kelvin and m/s to °C and km/h after a search', async () => {
+  it('shows the formatted weather and condition after a search', async () => {
     vi.mocked(fetchCityWeather).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
     render(<PageContainerContent />);
 
@@ -80,6 +81,7 @@ describe('PageContainerContent', () => {
     expect(screen.getByText('33°C')).toBeTruthy();
     expect(screen.getByText('70%')).toBeTruthy();
     expect(screen.getByText('18 km/h')).toBeTruthy();
+    expect(screen.getByText('Algumas nuvens')).toBeTruthy();
     expect(fetchCityWeather).toHaveBeenCalledWith('Recife');
   });
 
@@ -109,10 +111,8 @@ describe('PageContainerContent', () => {
     expect(fetchCityWeather).not.toHaveBeenCalled();
   });
 
-  it('shows the not-found message as is', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(
-      new Error('Nenhuma cidade encontrada com esse nome.'),
-    );
+  it('tells the user when no city matches', async () => {
+    vi.mocked(fetchCityWeather).mockRejectedValue(new CityNotFoundError('none'));
     render(<PageContainerContent />);
 
     await search('Atlantis');
@@ -121,17 +121,13 @@ describe('PageContainerContent', () => {
   });
 
   it('shows the daily-limit error from the API', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(
-      new Error('Limite diário de consultas atingido. Tente novamente amanhã.'),
-    );
+    vi.mocked(fetchCityWeather).mockRejectedValue(new DailyQuotaError('quota'));
     render(<PageContainerContent />);
 
     await search('Recife');
 
     expect(
-      await screen.findByText(
-        'Erro ao buscar dados: Limite diário de consultas atingido. Tente novamente amanhã.',
-      ),
+      await screen.findByText('Limite diário de consultas atingido. Tente novamente amanhã.'),
     ).toBeTruthy();
   });
 
@@ -163,15 +159,17 @@ describe('PageContainerContent', () => {
   });
 
   it.each([
-    [new Error('Limite diário de consultas atingido.'), 'Limite diário de consultas atingido.'],
-    ['falha sem Error', 'Erro desconhecido'],
+    [new DailyQuotaError('quota'), 'Limite diário de consultas atingido. Tente novamente amanhã.'],
+    ['falha sem Error', 'Não foi possível falar com o serviço de clima. Verifique sua conexão.'],
   ])('reports errors while loading the local weather (%s)', async (error, detail) => {
     vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
     vi.mocked(fetchWeatherForCoordinates).mockRejectedValue(error);
     render(<PageContainerContent />);
 
-    const message = await screen.findByText(`Erro ao carregar clima local: ${detail}`);
-    expect(message.className).toContain(styles.pageContainerContent__result_error);
+    const message = await screen.findByText(
+      `Não foi possível carregar o clima da sua localização. ${detail}`,
+    );
+    expect(message.className).toContain(styles.pageContainerContent__status_error);
     expect(isBusy()).toBe(false);
   });
 
@@ -212,6 +210,7 @@ describe('PageContainerContent', () => {
     delete current.feels_like;
     delete current.humidity;
     delete current.wind_speed;
+    current.weather = [];
     vi.mocked(fetchCityWeather).mockResolvedValue({
       geo: recifeGeo,
       weather: { ...recifeWeather, current: current as WeatherCurrent },
@@ -222,6 +221,7 @@ describe('PageContainerContent', () => {
 
     expect(await screen.findByText('30°C')).toBeTruthy();
     expect(screen.getAllByText('N/A')).toHaveLength(3);
+    expect(screen.queryByText('Algumas nuvens')).toBeNull();
   });
 
   it('says the temperature is unavailable when the API has none', async () => {
@@ -235,7 +235,7 @@ describe('PageContainerContent', () => {
     await search('Recife');
 
     const message = await screen.findByText('Dados de temperatura não disponíveis.');
-    expect(message.className).toContain(styles.pageContainerContent__result_info);
+    expect(message.className).toContain(styles.pageContainerContent__status_info);
     expect(screen.queryByText('Recife, Pernambuco, BR')).toBeNull();
   });
 
@@ -257,8 +257,10 @@ describe('PageContainerContent', () => {
 
     await search('Recife');
 
-    const message = await screen.findByText('Erro ao buscar dados: Erro desconhecido');
-    expect(message.className).toContain(styles.pageContainerContent__result_error);
+    const message = await screen.findByText(
+      'Não foi possível falar com o serviço de clima. Verifique sua conexão.',
+    );
+    expect(message.className).toContain(styles.pageContainerContent__status_error);
   });
 
   it('marks the search busy while it runs and clears old results', async () => {
@@ -275,19 +277,23 @@ describe('PageContainerContent', () => {
     expect(isBusy()).toBe(true);
     expect(screen.queryByText('30°C')).toBeNull();
 
-    result.reject(new Error('Nenhuma cidade encontrada com esse nome.'));
+    result.reject(new CityNotFoundError('none'));
     const message = await screen.findByText('Nenhuma cidade encontrada com esse nome.');
-    expect(message.className).toContain(styles.pageContainerContent__result_info);
+    expect(message.className).toContain(styles.pageContainerContent__status_info);
     expect(isBusy()).toBe(false);
   });
 
   it('announces progress and errors in the status region', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(new Error('boom'));
+    vi.mocked(fetchCityWeather).mockRejectedValue(new UpstreamError(500, 'boom'));
     render(<PageContainerContent />);
 
     await search('Recife');
 
-    await waitFor(() => expect(status().textContent).toBe('Erro ao buscar dados: boom'));
+    await waitFor(() =>
+      expect(status().textContent).toBe(
+        'O serviço de clima respondeu com erro (HTTP 500). Tente novamente mais tarde.',
+      ),
+    );
   });
 
   it('announces a one-line weather summary once it loads', async () => {
@@ -298,7 +304,7 @@ describe('PageContainerContent', () => {
 
     await waitFor(() =>
       expect(status().textContent).toBe(
-        'Recife, Pernambuco, BR: 30°C, sensação 33°C, umidade 70%, vento 18 km/h.',
+        'Recife, Pernambuco, BR: Algumas nuvens, 30°C, sensação 33°C, umidade 70%, vento 18 km/h.',
       ),
     );
     expect(status().className).toBe('visually-hidden');
@@ -358,7 +364,7 @@ describe('PageContainerContent', () => {
       await local.promise.catch(() => undefined);
 
       expect(screen.getByText('Olinda, BR')).toBeTruthy();
-      expect(screen.queryByText(/Erro ao carregar clima local/)).toBeNull();
+      expect(screen.queryByText(/sua localização/)).toBeNull();
     },
   );
 });

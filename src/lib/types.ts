@@ -3,9 +3,9 @@
  * - {@link https://openweathermap.org/api/geocoding-api Geocoding API 1.0} (`/geo/1.0/direct`)
  * - {@link https://openweathermap.org/api/one-call-3 One Call API 3.0} (`/data/3.0/onecall`)
  *
- * Field names and shapes follow the upstream JSON. Numeric units depend on the `units`
- * query parameter on the request; this project calls One Call without `units`, so the
- * API uses **standard** units (e.g. temperature in Kelvin, wind in m/s, visibility in metres).
+ * Field names and shapes follow the upstream JSON. The proxy calls One Call with
+ * `units=metric&lang=pt_br`: temperatures in °C, wind in m/s, visibility in metres, and
+ * condition descriptions in Portuguese.
  */
 
 /**
@@ -39,7 +39,7 @@ export interface WeatherCondition {
   id: number;
   /** Short group name (e.g. `Clear`, `Rain`). */
   main: string;
-  /** Longer description; language follows API `lang` if set. */
+  /** Longer description, in Portuguese (`lang=pt_br`). */
   description: string;
   /** Icon id for building image URLs (e.g. `01d`). */
   icon: string;
@@ -55,7 +55,7 @@ export interface WeatherCurrent {
   sunrise?: number;
   /** Unix time (seconds, UTC) of sunset for the current day. */
   sunset?: number;
-  /** Air temperature (Kelvin with default `units`; convert with −273.15 for °C). */
+  /** Air temperature, °C (`units=metric`). */
   temp: number;
   /** Apparent temperature (same units as `temp`). */
   feels_like: number;
@@ -71,7 +71,7 @@ export interface WeatherCurrent {
   clouds: number;
   /** Average visibility, metres. */
   visibility: number;
-  /** Wind speed (m/s with default `units`). */
+  /** Wind speed, m/s (`units=metric`). */
   wind_speed: number;
   /** Wind direction, degrees (meteorological). */
   wind_deg: number;

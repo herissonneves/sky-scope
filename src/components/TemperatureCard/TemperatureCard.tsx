@@ -1,20 +1,18 @@
-import layoutStyles from '../PageContainerContent/PageContainerContent.module.css';
-
 import styles from './TemperatureCard.module.css';
 
 export interface TemperatureCardProps {
-  visible: boolean;
   value: string;
+  /** Weather condition, e.g. "Céu limpo". Hidden when empty. */
+  description?: string;
 }
 
-export function TemperatureCard({ visible, value }: TemperatureCardProps) {
+export function TemperatureCard({ value, description }: TemperatureCardProps) {
   return (
-    <div
-      className={`${styles.temperatureCard} ${layoutStyles.pageContainerContent__temperatureCard} ${
-        visible ? layoutStyles.pageContainerContent__temperatureCard_visible : ''
-      }`}
-    >
+    <div className={styles.temperatureCard}>
       <div className={styles.temperatureCard__value}>{value}</div>
+      {description ? (
+        <div className={styles.temperatureCard__description}>{description}</div>
+      ) : null}
       <div className={styles.temperatureCard__label}>Temperatura Atual</div>
     </div>
   );

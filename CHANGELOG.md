@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Security headers** — `vercel.json` adds a strict Content-Security-Policy, `Permissions-Policy`, `Referrer-Policy`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and HSTS, and a one-year immutable cache for hashed build assets.
 
+- **Weather condition** — the temperature card shows the condition in Portuguese (e.g. "Céu limpo").
+
 ### Changed
 
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
@@ -33,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Focus and hover styles of the search are plain CSS (`:focus-visible`, `:focus-within`, `:hover`) instead of React state.
 - Roboto is self-hosted (`@fontsource/roboto`, Latin subset, weights 400/500/700) instead of loaded from Google Fonts: no third-party request, no render-blocking external CSS.
 - The theme script moved from an inline `<script>` to `public/theme.js`, so the CSP can forbid inline scripts.
+- **UI architecture** — page state and orchestration moved to a `useWeather` hook; formatting to the pure `formatWeather`; components only render. Cards render only when there is weather (no more `visible` props or `display: none`), and no component imports another component's CSS module.
+- **Typed errors** — the weather client throws `CityNotFoundError`, `DailyQuotaError`, `RateLimitedError`, `WeatherTimeoutError` and `UpstreamError`; the UI maps them to Portuguese messages in one place (`src/hooks/weatherMessages.ts`) instead of matching error text.
+- One Call is requested with `units=metric&lang=pt_br` (set by the proxy), so the client no longer converts Kelvin. The `sessionStorage` cache moved to `v2` so old Kelvin payloads are not reused.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 
 ### Fixed

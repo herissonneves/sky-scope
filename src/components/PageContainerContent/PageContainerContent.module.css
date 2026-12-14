@@ -1,55 +1,31 @@
 /**
- * PageContainerContent - estilos condicionais (BEM)
+ * PageContainerContent - BEM
  * Block: pageContainerContent
- * Elements: cityLabel, temperatureCard, detailsCards, result
- * Modifiers: visible, error, info, default
+ * Element: status (progress, info and error messages)
+ * Modifiers: default, info, error
  */
 
-/* City label - oculto por padrão */
-.pageContainerContent__cityLabel {
-  display: none;
+.pageContainerContent__status {
+  margin-top: 1rem;
+  padding: 1rem;
+  max-width: 25rem;
+  width: 100%;
+  font-size: 0.875rem;
+  background-color: var(--md-sys-color-surface-container, #ededf4);
+  border-radius: 0.5rem;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  min-height: 1.5rem;
 }
 
-.pageContainerContent__cityLabel_visible {
-  display: block;
+.pageContainerContent__status_default {
+  color: var(--md-sys-color-on-surface, #1a1b20);
 }
 
-/* Temperature card - oculto por padrão */
-.pageContainerContent__temperatureCard {
-  display: none;
-}
-
-.pageContainerContent__temperatureCard_visible {
-  display: block;
-}
-
-/* Details cards container - oculto por padrão */
-.pageContainerContent__detailsCards {
-  display: none;
-}
-
-.pageContainerContent__detailsCards_visible {
-  display: flex;
-  flex-direction: row;
-}
-
-/* Result element (mensagens de estado/erro) - oculto por padrão */
-.pageContainerContent__result {
-  display: none;
-}
-
-.pageContainerContent__result_visible {
-  display: block;
-}
-
-.pageContainerContent__result_error {
-  color: var(--md-sys-color-error, #ba1a1a);
-}
-
-.pageContainerContent__result_info {
+.pageContainerContent__status_info {
   color: var(--md-sys-color-on-surface-variant, #44474f);
 }
 
-.pageContainerContent__result_default {
-  color: var(--md-sys-color-on-surface, #1a1b20);
+.pageContainerContent__status_error {
+  color: var(--md-sys-color-error, #ba1a1a);
 }

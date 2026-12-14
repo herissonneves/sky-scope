@@ -5,6 +5,9 @@
  * Usage: `/api/openweather?endpoint=geo/1.0/direct&q=Recife&limit=5`
  * Requires the `OPEN_WEATHER_API_KEY` environment variable (Vercel project settings or `.env`).
  *
+ * One Call is always asked for current conditions only, in metric units, with Portuguese
+ * descriptions (`exclude`, `units` and `lang` are set here, not by the client).
+ *
  * **Validation:** each endpoint has its own parameter rules. Only validated parameters are
  * forwarded; anything else in the query string is dropped. Coordinates are rounded to
  * {@link COORDINATE_DECIMALS} decimals (about 1 km), which is plenty for current weather, keeps the
@@ -106,6 +109,8 @@ function buildUpstreamParams(endpoint: Endpoint, params: URLSearchParams): URLSe
         lat: parseCoordinate(params, 'lat', 90),
         lon: parseCoordinate(params, 'lon', 180),
         exclude: ONE_CALL_EXCLUDE,
+        units: 'metric',
+        lang: 'pt_br',
       });
   }
 }

@@ -29,3 +29,10 @@
   font-size: 0.875rem;
   color: var(--md-sys-color-on-surface-variant, #44474f);
 }
+
+.temperatureCard__description {
+  margin-top: 0.5rem;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface, #1a1b20);
+}
