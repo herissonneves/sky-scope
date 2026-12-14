@@ -10,7 +10,7 @@
  * truncated before logging. Each accepted report is one JSON line with `"event":"client_error"`.
  */
 
-import { clientIp, increment, readLimit } from './_lib/rateLimit.js';
+import { clientId, count, readLimit } from './_lib/rateLimit.js';
 
 const MAX_BODY_BYTES = 16_384;
 const LIMIT_PER_MINUTE = readLimit('CLIENT_ERROR_LIMIT_PER_MINUTE', 10);
@@ -61,10 +61,14 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const minute = Math.floor(Date.now() / 60_000);
-    const [count] = await increment([
-      { key: `client-error:ip:${clientIp(request)}:m:${minute}`, ttlSeconds: 120 },
+    const { exceeded } = await count([
+      {
+        key: `client-error:ip:${clientId(request)}:m:${minute}`,
+        ttlSeconds: 120,
+        limit: LIMIT_PER_MINUTE,
+      },
     ]);
-    if (count > LIMIT_PER_MINUTE) return reply(429, 'Too many reports');
+    if (exceeded !== null) return reply(429, 'Too many reports');
   } catch {
     return reply(503, 'Rate limiter unavailable');
   }

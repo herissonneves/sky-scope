@@ -21,6 +21,7 @@ async function loadProxy(
     KV_REST_API_TOKEN: undefined,
     UPSTASH_REDIS_REST_URL: undefined,
     UPSTASH_REDIS_REST_TOKEN: undefined,
+    VERCEL_ENV: undefined,
   };
   for (const [name, value] of Object.entries({ ...defaults, ...env })) {
     vi.stubEnv(name, value);
@@ -47,18 +48,24 @@ function upstreamOk(body: unknown = [{ name: 'Recife' }]): Response {
   return Response.json(body, { status: 200 });
 }
 
-/** Pipeline answer for the per-IP counters (minute, day): INCR + EXPIRE for each. */
-function redisIpCounts(perMinute = 1, perDay = 1): Response {
-  return Response.json([{ result: perMinute }, { result: 1 }, { result: perDay }, { result: 1 }]);
+/** Pipeline answer for the counting script: the new count of each counter it incremented. */
+function redisCounts(...counts: number[]): Response {
+  return Response.json([{ result: counts }]);
 }
 
-/** Pipeline answer for the daily One Call counter. */
-function redisIncrResult(count: number): Response {
-  return Response.json([{ result: count }, { result: 1 }]);
+/** The single command sent in Redis pipeline call number `call`: `EVAL script n keys... args...`. */
+function redisCommand(call: number): string[] {
+  const body = JSON.parse(String(fetchMock.mock.calls[call][1]?.body)) as string[][];
+  expect(body).toHaveLength(1);
+  return body[0];
 }
 
-function redisBody(call: number): string[][] {
-  return JSON.parse(String(fetchMock.mock.calls[call][1]?.body)) as string[][];
+/** Keys and `[ttl, limit]` pairs of an `EVAL` command. */
+function evalKeysAndArgs(command: string[]) {
+  const n = Number(command[2]);
+  const keys = command.slice(3, 3 + n);
+  const args = command.slice(3 + n);
+  return { keys, pairs: keys.map((_, i) => [args[i * 2], args[i * 2 + 1]]) };
 }
 
 /** Calls whose URL targets OpenWeather (as opposed to the Redis REST API). */
@@ -455,6 +462,38 @@ describe('GET /api/openweather — per-IP limit with the in-memory counter', () 
     expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(429);
   });
 
+  it('defaults to 60 requests per IP per day', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_IP_LIMIT_PER_MINUTE: '100000' });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    for (let i = 0; i < 60; i++) {
+      expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(200);
+    }
+
+    expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(429);
+  });
+
+  it('counts every IPv6 address in the same /64 as one client', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_IP_LIMIT_PER_MINUTE: '2' });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    expect((await GET(proxyRequest(GEO_QUERY, fromIp('2001:db8:1:2::1')))).status).toBe(200);
+    expect(
+      (await GET(proxyRequest(GEO_QUERY, fromIp('2001:DB8:1:2:ffff:ffff:ffff:ffff')))).status,
+    ).toBe(200);
+    expect((await GET(proxyRequest(GEO_QUERY, fromIp('2001:0db8:0001:0002::9')))).status).toBe(429);
+    // A different /64 is a different client.
+    expect((await GET(proxyRequest(GEO_QUERY, fromIp('2001:db8:1:3::1')))).status).toBe(200);
+  });
+
+  it('counts an IPv4-mapped IPv6 address as the IPv4 address', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_IP_LIMIT_PER_MINUTE: '1' });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    expect((await GET(proxyRequest(GEO_QUERY, fromIp('1.2.3.4')))).status).toBe(200);
+    expect((await GET(proxyRequest(GEO_QUERY, fromIp('::ffff:1.2.3.4')))).status).toBe(429);
+  });
+
   it('does not spend the shared daily cap on requests blocked per IP', async () => {
     const GET = await loadProxy({
       OPEN_WEATHER_IP_LIMIT_PER_MINUTE: '1',
@@ -472,9 +511,9 @@ describe('GET /api/openweather — per-IP limit with the in-memory counter', () 
 describe('GET /api/openweather — counters in Upstash Redis', () => {
   const redisEnv = { KV_REST_API_URL: REDIS_URL, KV_REST_API_TOKEN: REDIS_TOKEN };
 
-  it('increments both per-IP keys in one pipeline call with expiries', async () => {
+  it('counts both per-IP keys in one script call, with expiries and limits', async () => {
     const GET = await loadProxy(redisEnv);
-    fetchMock.mockResolvedValueOnce(redisIpCounts()).mockResolvedValueOnce(upstreamOk());
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1)).mockResolvedValueOnce(upstreamOk());
 
     const res = await GET(proxyRequest(GEO_QUERY, { 'x-forwarded-for': '1.2.3.4' }));
 
@@ -484,53 +523,69 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     expect(init?.method).toBe('POST');
     expect(init?.headers).toEqual({ Authorization: `Bearer ${REDIS_TOKEN}` });
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+    const command = redisCommand(0);
+    expect(command[0]).toBe('EVAL');
     const minute = Math.floor(Date.parse('2026-12-13T12:00:00Z') / 60_000);
-    expect(redisBody(0)).toEqual([
-      ['INCR', `openweather:ip:1.2.3.4:m:${minute}`],
-      ['EXPIRE', `openweather:ip:1.2.3.4:m:${minute}`, '120'],
-      ['INCR', 'openweather:ip:1.2.3.4:d:2026-12-13'],
-      ['EXPIRE', 'openweather:ip:1.2.3.4:d:2026-12-13', '172800'],
-    ]);
+    expect(evalKeysAndArgs(command)).toEqual({
+      keys: [`openweather:ip:1.2.3.4:m:${minute}`, 'openweather:ip:1.2.3.4:d:2026-12-13'],
+      pairs: [
+        ['120', '20'],
+        ['172800', '60'],
+      ],
+    });
     expect(upstreamCalls()).toHaveLength(1);
   });
 
-  it('increments the daily One Call key with a 2-day expiry', async () => {
+  it.each([
+    ['2001:db8:aa:bb:1:2:3:4', '2001:db8:aa:bb::/64'],
+    ['2001:db8::1', '2001:db8:0:0::/64'],
+    ['fe80::1%eth0', 'fe80:0:0:0::/64'],
+    ['::1', '0:0:0:0::/64'],
+    ['64:ff9b:1:2::1.2.3.4', '64:ff9b:1:2::/64'],
+    ['2001:db8:1::5:1.2.3.4', '2001:db8:1:0::/64'],
+    ['not:an:ip', 'not:an:ip'],
+    ['1::2::3', '1::2::3'],
+  ])('keys the IPv6 client %s by %s', async (ip, key) => {
     const GET = await loadProxy(redisEnv);
-    fetchMock
-      .mockResolvedValueOnce(redisIpCounts())
-      .mockResolvedValueOnce(redisIncrResult(1))
-      .mockResolvedValueOnce(upstreamOk());
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1)).mockResolvedValueOnce(upstreamOk());
+
+    await GET(proxyRequest(GEO_QUERY, { 'x-forwarded-for': ip }));
+
+    expect(evalKeysAndArgs(redisCommand(0)).keys[1]).toBe(`openweather:ip:${key}:d:2026-12-13`);
+  });
+
+  it('adds the daily One Call key, with a 2-day expiry, to the same call', async () => {
+    const GET = await loadProxy(redisEnv);
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1, 1)).mockResolvedValueOnce(upstreamOk());
 
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(200);
-    expect(redisBody(1)).toEqual([
-      ['INCR', 'openweather:calls:2026-12-13'],
-      ['EXPIRE', 'openweather:calls:2026-12-13', '172800'],
-    ]);
+    const { keys, pairs } = evalKeysAndArgs(redisCommand(0));
+    expect(keys[2]).toBe('openweather:calls:2026-12-13');
+    expect(pairs[2]).toEqual(['172800', '1000']);
+    // One Redis round trip, then OpenWeather.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('uses the UTC date for the keys', async () => {
     const GET = await loadProxy(redisEnv);
     // 23:30 on the 13th in São Paulo is already the 14th in UTC.
     vi.setSystemTime(new Date('2026-12-14T02:30:00Z'));
-    fetchMock
-      .mockResolvedValueOnce(redisIpCounts())
-      .mockResolvedValueOnce(redisIncrResult(1))
-      .mockResolvedValueOnce(upstreamOk());
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1, 1)).mockResolvedValueOnce(upstreamOk());
 
     await GET(proxyRequest(ONE_CALL_QUERY));
 
-    expect(redisBody(0)[2]).toEqual(['INCR', 'openweather:ip:unknown:d:2026-12-14']);
-    expect(redisBody(1)[0]).toEqual(['INCR', 'openweather:calls:2026-12-14']);
+    const { keys } = evalKeysAndArgs(redisCommand(0));
+    expect(keys.slice(1)).toEqual([
+      'openweather:ip:unknown:d:2026-12-14',
+      'openweather:calls:2026-12-14',
+    ]);
   });
 
   it('allows the call that reaches the limit exactly', async () => {
     const GET = await loadProxy({ ...redisEnv, OPEN_WEATHER_DAILY_LIMIT: '1000' });
-    fetchMock
-      .mockResolvedValueOnce(redisIpCounts())
-      .mockResolvedValueOnce(redisIncrResult(1000))
-      .mockResolvedValueOnce(upstreamOk());
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1, 1000)).mockResolvedValueOnce(upstreamOk());
 
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
@@ -540,17 +595,18 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
 
   it('answers 429 when the shared counter is over the limit', async () => {
     const GET = await loadProxy({ ...redisEnv, OPEN_WEATHER_DAILY_LIMIT: '1000' });
-    fetchMock.mockResolvedValueOnce(redisIpCounts()).mockResolvedValueOnce(redisIncrResult(1001));
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1, 1001));
 
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ message: 'Daily API call limit reached' });
     expect(upstreamCalls()).toHaveLength(0);
   });
 
   it.each([
-    ['minute', redisIpCounts(21, 21)],
-    ['day', redisIpCounts(1, 201)],
+    ['minute', redisCounts(21)],
+    ['day', redisCounts(1, 61)],
   ])('answers 429 when the per-IP %s counter is over the limit', async (_, counts) => {
     const GET = await loadProxy(redisEnv);
     fetchMock.mockResolvedValueOnce(counts);
@@ -558,6 +614,7 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ message: 'Too many requests from this client' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -566,7 +623,7 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
       UPSTASH_REDIS_REST_URL: 'https://upstash.example.com',
       UPSTASH_REDIS_REST_TOKEN: 'upstash-token',
     });
-    fetchMock.mockResolvedValueOnce(redisIpCounts()).mockResolvedValueOnce(upstreamOk());
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1)).mockResolvedValueOnce(upstreamOk());
 
     await GET(proxyRequest(GEO_QUERY));
 
@@ -586,23 +643,14 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
 
   it.each([
     ['answers an HTTP error', () => new Response('unauthorized', { status: 401 })],
-    [
-      'answers 200 with an error per command',
-      () =>
-        Response.json([
-          { error: 'WRONGTYPE' },
-          { result: 1 },
-          { error: 'WRONGTYPE' },
-          { result: 1 },
-        ]),
-    ],
-    [
-      'answers a non-integer count',
-      () => Response.json([{ result: '5' }, { result: 1 }, { result: 5 }, { result: 1 }]),
-    ],
-    ['answers fewer results than commands', () => Response.json([{ result: 1 }])],
-    ['answers something that is not a list', () => Response.json({ result: 1 })],
-    ['answers null entries', () => Response.json([null, null, null, null])],
+    ['answers 200 with an error for the command', () => Response.json([{ error: 'NOSCRIPT' }])],
+    ['answers a non-integer count', () => Response.json([{ result: ['5', 1] }])],
+    ['answers an empty list of counts', () => Response.json([{ result: [] }])],
+    ['answers more counts than counters', () => Response.json([{ result: [1, 1, 1] }])],
+    ['stops early without a counter over its limit', () => Response.json([{ result: [1] }])],
+    ['answers a count that is not a list', () => Response.json([{ result: 1 }])],
+    ['answers something that is not a list', () => Response.json({ result: [1, 1] })],
+    ['answers a null entry', () => Response.json([null])],
   ])('fails closed with 503 when Redis %s', async (_, redisResponse) => {
     const GET = await loadProxy(redisEnv);
     fetchMock.mockResolvedValueOnce(redisResponse());
@@ -611,18 +659,6 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
 
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ message: 'Rate limiter unavailable' });
-    expect(upstreamCalls()).toHaveLength(0);
-  });
-
-  it('fails closed with 503 when the daily counter answers an error', async () => {
-    const GET = await loadProxy(redisEnv);
-    fetchMock
-      .mockResolvedValueOnce(redisIpCounts())
-      .mockResolvedValueOnce(Response.json([{ error: 'OOM' }, { result: 1 }]));
-
-    const res = await GET(proxyRequest(ONE_CALL_QUERY));
-
-    expect(res.status).toBe(503);
     expect(upstreamCalls()).toHaveLength(0);
   });
 
@@ -635,6 +671,41 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(503);
     expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(503);
     expect(upstreamCalls()).toHaveLength(0);
+  });
+});
+
+describe('GET /api/openweather — Redis required in production', () => {
+  it('refuses with 503 and logs why when Redis is not configured in production', async () => {
+    const GET = await loadProxy({ VERCEL_ENV: 'production' });
+
+    const res = await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(res.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('Upstash Redis is not configured'),
+    );
+  });
+
+  it.each(['preview', 'development'])(
+    'counts in memory on %s deployments without Redis',
+    async (env) => {
+      const GET = await loadProxy({ VERCEL_ENV: env });
+      fetchMock.mockResolvedValueOnce(upstreamOk());
+
+      expect((await GET(proxyRequest(ONE_CALL_QUERY))).status).toBe(200);
+    },
+  );
+
+  it('uses Redis in production when it is configured', async () => {
+    const GET = await loadProxy({
+      VERCEL_ENV: 'production',
+      KV_REST_API_URL: REDIS_URL,
+      KV_REST_API_TOKEN: REDIS_TOKEN,
+    });
+    fetchMock.mockResolvedValueOnce(redisCounts(1, 1, 1)).mockResolvedValueOnce(upstreamOk());
+
+    expect((await GET(proxyRequest(ONE_CALL_QUERY))).status).toBe(200);
   });
 });
 

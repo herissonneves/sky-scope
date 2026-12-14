@@ -1,6 +1,6 @@
 /**
  * Shared helpers for the Vercel Functions: request counters (Upstash Redis when configured,
- * in-memory otherwise), the client IP and numeric limits from the environment.
+ * in-memory otherwise), the client to count against, and numeric limits from the environment.
  *
  * Files under `api/_lib/` are not deployed as functions (Vercel skips `_`-prefixed paths).
  */
@@ -15,10 +15,43 @@ export function readLimit(name: string, fallback: number): number {
   return fallback;
 }
 
-/** Vercel sets `x-forwarded-for` itself (client values are overwritten), so its first entry is the client. */
-export function clientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return forwarded || request.headers.get('x-real-ip')?.trim() || 'unknown';
+/**
+ * The first 4 groups (64 bits) of an IPv6 address, as `a:b:c:d::/64`, or `null` if `ip` is not
+ * IPv6. IPv4-mapped addresses (`::ffff:1.2.3.4`) give back the IPv4 address.
+ */
+function ipv6Prefix64(ip: string): string | null {
+  const address = ip.toLowerCase().split('%')[0];
+  if (!address.includes(':')) return null;
+
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (mapped) return mapped[1];
+
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const groups = (part: string) => (part ? part.split(':') : []);
+  const head = groups(halves[0]);
+  const tail = halves.length === 2 ? groups(halves[1]) : [];
+  // An embedded IPv4 tail (`64:ff9b::1.2.3.4`) takes the place of 2 groups.
+  const tailSize = tail.length + (tail.at(-1)?.includes('.') ? 1 : 0);
+  const zeros = halves.length === 2 ? Array<string>(Math.max(8 - head.length - tailSize, 0)) : [];
+  const first4 = [...head, ...zeros.fill('0'), ...tail].slice(0, 4);
+  if (first4.length < 4 || !first4.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
+  return `${first4.map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
+/**
+ * Who the per-client limits count against: the client's IPv4 address, or the /64 prefix of its
+ * IPv6 address. Every IPv6 user gets a whole /64 and can switch addresses inside it at will, so
+ * counting single IPv6 addresses would let one client walk around the limit.
+ *
+ * Vercel sets `x-forwarded-for` itself (client values are overwritten), so its first entry is the client.
+ */
+export function clientId(request: Request): string {
+  const ip =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip')?.trim() ||
+    'unknown';
+  return ipv6Prefix64(ip) ?? ip;
 }
 
 const REDIS_TIMEOUT_MS = 2_000;
@@ -26,55 +59,108 @@ const REDIS_TIMEOUT_MS = 2_000;
 export interface Counter {
   key: string;
   ttlSeconds: number;
+  /** The highest count allowed; a count above it blocks the request. */
+  limit: number;
+}
+
+export interface CountResult {
+  /** The new count of each counter that was incremented, in order. */
+  counts: number[];
+  /** Index of the counter that went over its limit, or `null` when every counter is within it. */
+  exceeded: number | null;
+}
+
+/**
+ * Increments the counters in order and stops at the first one that goes over its limit, so a
+ * request blocked by an earlier counter (say, per client) never spends a later one (say, the
+ * shared daily cap). Runs as one Lua script: one Redis round trip, atomic.
+ * `ARGV` holds `ttl, limit` per key.
+ */
+const COUNT_SCRIPT = `local counts = {}
+for i, key in ipairs(KEYS) do
+  local count = redis.call('INCR', key)
+  redis.call('EXPIRE', key, ARGV[i * 2 - 1])
+  counts[i] = count
+  if count > tonumber(ARGV[i * 2]) then return counts end
+end
+return counts`;
+
+function toResult(counters: Counter[], counts: number[]): CountResult {
+  const last = counts.length - 1;
+  return { counts, exceeded: counts[last] > counters[last].limit ? last : null };
 }
 
 const memoryCounters = new Map<string, { count: number; expiresAt: number }>();
 
-function incrementInMemory(counters: Counter[]): number[] {
+function countInMemory(counters: Counter[]): CountResult {
   const now = Date.now();
   for (const [key, entry] of memoryCounters) {
     if (entry.expiresAt <= now) memoryCounters.delete(key);
   }
-  return counters.map(({ key, ttlSeconds }) => {
+  const counts: number[] = [];
+  for (const { key, ttlSeconds, limit } of counters) {
     const entry = memoryCounters.get(key) ?? { count: 0, expiresAt: now + ttlSeconds * 1000 };
     entry.count += 1;
     memoryCounters.set(key, entry);
-    return entry.count;
-  });
+    counts.push(entry.count);
+    if (entry.count > limit) break;
+  }
+  return toResult(counters, counts);
 }
 
 /**
- * Increments every counter (one Redis round trip) and returns the new totals in order.
- * Throws if Redis fails, times out, or answers anything but an integer for each `INCR`:
- * the Upstash pipeline answers 200 with `{ error }` per failed command, which must not pass.
+ * Counts one request against each counter (see {@link COUNT_SCRIPT} for the order rule).
+ *
+ * Uses Upstash Redis when `KV_REST_API_*` or `UPSTASH_REDIS_REST_*` are set. Without them it
+ * counts in memory, which only holds per serverless instance: fine for `pnpm dev` and previews,
+ * but not a real cap, so in production (`VERCEL_ENV=production`) it throws instead.
+ *
+ * Throws if Redis is missing in production, fails, times out, or answers anything but a list
+ * of integers: the Upstash pipeline answers 200 with `{ error }` per failed command, which must
+ * not pass.
  */
-export async function increment(counters: Counter[]): Promise<number[]> {
+export async function count(counters: Counter[]): Promise<CountResult> {
   const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return incrementInMemory(counters);
+  if (!url || !token) {
+    if (process.env.VERCEL_ENV === 'production') {
+      throw new Error('Upstash Redis is not configured (KV_REST_API_URL / KV_REST_API_TOKEN)');
+    }
+    return countInMemory(counters);
+  }
 
   const res = await fetch(`${url}/pipeline`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify(
-      counters.flatMap(({ key, ttlSeconds }) => [
-        ['INCR', key],
-        ['EXPIRE', key, String(ttlSeconds)],
-      ]),
-    ),
+    body: JSON.stringify([
+      [
+        'EVAL',
+        COUNT_SCRIPT,
+        String(counters.length),
+        ...counters.map((c) => c.key),
+        ...counters.flatMap((c) => [String(c.ttlSeconds), String(c.limit)]),
+      ],
+    ]),
     signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Redis HTTP ${res.status}`);
 
   const results = (await res.json()) as unknown;
-  if (!Array.isArray(results) || results.length !== counters.length * 2) {
+  const counts = Array.isArray(results)
+    ? (results[0] as { result?: unknown } | null)?.result
+    : undefined;
+  if (
+    !Array.isArray(counts) ||
+    counts.length === 0 ||
+    counts.length > counters.length ||
+    !counts.every((n) => typeof n === 'number' && Number.isInteger(n))
+  ) {
     throw new Error('Unexpected Redis response');
   }
-  return counters.map((_, i) => {
-    const result = (results[i * 2] as { result?: unknown } | null)?.result;
-    if (typeof result !== 'number' || !Number.isInteger(result)) {
-      throw new Error('Unexpected Redis INCR result');
-    }
-    return result;
-  });
+  const result = toResult(counters, counts as number[]);
+  // The script only stops early when a counter is over its limit.
+  if (counts.length < counters.length && result.exceeded === null) {
+    throw new Error('Unexpected Redis response');
+  }
+  return result;
 }

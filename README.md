@@ -67,7 +67,7 @@ Copy `.env.example` to `.env` and set:
 | `VITE_USE_MOCK_API`                     | Set to `true` to use built-in mock responses instead of the network                                                   |
 | `OPEN_WEATHER_DAILY_LIMIT`              | Optional. Max One Call requests the proxy sends to OpenWeather per UTC day (default `1000`)                           |
 | `OPEN_WEATHER_IP_LIMIT_PER_MINUTE`      | Optional. Max proxy requests per client IP per minute (default `20`)                                                  |
-| `OPEN_WEATHER_IP_LIMIT_PER_DAY`         | Optional. Max proxy requests per client IP per UTC day (default `200`)                                                |
+| `OPEN_WEATHER_IP_LIMIT_PER_DAY`         | Optional. Max proxy requests per client IP per UTC day (default `60`)                                                 |
 | `CLIENT_ERROR_LIMIT_PER_MINUTE`         | Optional. Max frontend error reports accepted per client IP per minute (default `10`)                                 |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the limits global                           |
 
@@ -88,12 +88,12 @@ The proxy protects the OpenWeather quota in layers:
 
 - **Validation.** Only the three endpoints the app uses are allowed, and each has its own parameter rules (city name up to 100 characters, `limit` 1 to 5, valid latitude and longitude). Anything else is dropped or answered with `400`. Requests that a browser marks as coming from another site get `403`.
 - **Rounded coordinates.** Latitude and longitude are rounded to 2 decimals (about 1 km) in the browser and again in the proxy, so the exact position never leaves the device and nearby users share cache entries.
-- **Per-IP limit.** Each client IP can make 20 requests per minute and 200 per UTC day (`429` after that), so one client can't use up the quota for everyone.
+- **Per-IP limit.** Each client IP can make 20 requests per minute and 60 per UTC day, about 30 lookups (`429` after that), so a few clients can't use up the quota for everyone. IPv6 clients are counted by their /64 prefix, since one user can switch addresses inside it at will. A request blocked here never counts against the daily cap.
 - **Daily cap.** At most **1000 One Call requests per UTC day** reach OpenWeather (`429` after that). Geocoding has its own free quota and is only covered by the per-IP limit.
 - **CDN cache.** Successful responses carry `Cache-Control`: 10 minutes for current weather and 24 hours for geocoding, so the Vercel CDN answers repeated lookups without spending calls.
 - **Timeouts.** OpenWeather gets 5 seconds and Redis 2 seconds; the browser gives up after 10 seconds.
 
-Serverless instances don't share memory, so for hard global limits connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counters automatically. Without them each instance counts on its own. If Redis is configured but unreachable, slow, or answers something unexpected, the proxy refuses calls (`503`) instead of risking going over the limit.
+Serverless instances don't share memory, so for hard global limits connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counters automatically. All of a request's counters take a single Redis round trip (one Lua script). Without Redis each instance counts on its own, which is fine for `pnpm dev` and preview deployments; in production (`VERCEL_ENV=production`) the proxy refuses calls with `503` and logs why, so a missing Redis never silently lifts the cap. If Redis is configured but unreachable, slow, or answers something unexpected, the proxy refuses calls (`503`) instead of risking going over the limit.
 
 **Frontend monitoring.** Uncaught errors, unhandled promise rejections and React render errors (caught by an `ErrorBoundary` that shows a "Recarregar" button instead of a blank page) are sent to `POST /api/client-error`, which writes one JSON line with `"event":"client_error"` to the same Vercel function logs as the proxy. It accepts same-origin requests only, bodies up to 16 KB and 10 reports per IP per minute (`CLIENT_ERROR_LIMIT_PER_MINUTE`); the browser sends at most 5 per page load, with the page path but never the query string. Page views and Core Web Vitals use **Vercel Web Analytics** and **Speed Insights** (cookieless, served from `/_vercel/…` on this origin, so the CSP needs no change): turn both on in the Vercel project (**Analytics** and **Speed Insights** tabs) for the data to show up.
 
