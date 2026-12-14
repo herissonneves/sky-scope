@@ -13,9 +13,10 @@
  * {@link COORDINATE_DECIMALS} decimals (about 1 km), which is plenty for current weather, keeps the
  * exact location out of logs and lets the CDN cache serve nearby users from the same entry.
  *
- * **Per-IP limit:** each client IP may make at most `OPEN_WEATHER_IP_LIMIT_PER_MINUTE` requests
- * per minute and `OPEN_WEATHER_IP_LIMIT_PER_DAY` per UTC day, so one client can't use up the
- * shared daily quota for everyone.
+ * **Per-client limit:** each client (IPv4 address, or IPv6 /64 prefix, see `clientId`) may make
+ * at most `OPEN_WEATHER_IP_LIMIT_PER_MINUTE` requests per minute (default 20) and
+ * `OPEN_WEATHER_IP_LIMIT_PER_DAY` per UTC day (default 60, about 30 lookups), so a handful of
+ * clients can't use up the shared daily quota for everyone.
  *
  * **Daily cap:** at most `OPEN_WEATHER_DAILY_LIMIT` One Call requests reach OpenWeather per UTC
  * day (One Call 3.0 is billed past 1,000 a day; geocoding has its own free quota and is only
@@ -23,15 +24,16 @@
  *
  * Counters live in Upstash Redis when `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or
  * `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) are set, so they are shared by every
- * serverless instance. Without them they fall back to in-memory counters, which only hold per
- * instance (fine for `pnpm dev`, not a hard cap in production). If Redis fails or answers
- * something unexpected, the proxy fails closed with 503.
+ * serverless instance; all of a request's counters take one Redis round trip. Without them they
+ * fall back to in-memory counters, which only hold per instance: fine for `pnpm dev` and
+ * previews, so in production (`VERCEL_ENV=production`) the proxy refuses with 503 instead. If
+ * Redis fails or answers something unexpected, the proxy also fails closed with 503.
  *
  * **Logs:** every request writes one JSON line (`event: "openweather_proxy"`) to the function
  * logs, and a `"openweather_quota_warning"` line when the daily count crosses 80% of the cap.
  */
 
-import { clientIp, increment, readLimit } from './_lib/rateLimit.js';
+import { clientId, count, readLimit, type Counter } from './_lib/rateLimit.js';
 
 type Endpoint = 'geo/1.0/direct' | 'geo/1.0/reverse' | 'data/3.0/onecall';
 
@@ -57,7 +59,7 @@ const CACHE_CONTROL: Record<Endpoint, string> = {
 
 const DAILY_CALL_LIMIT = readLimit('OPEN_WEATHER_DAILY_LIMIT', 1000);
 const IP_LIMIT_PER_MINUTE = readLimit('OPEN_WEATHER_IP_LIMIT_PER_MINUTE', 20);
-const IP_LIMIT_PER_DAY = readLimit('OPEN_WEATHER_IP_LIMIT_PER_DAY', 200);
+const IP_LIMIT_PER_DAY = readLimit('OPEN_WEATHER_IP_LIMIT_PER_DAY', 60);
 
 class BadRequest extends Error {}
 
@@ -170,36 +172,35 @@ export async function GET(request: Request): Promise<Response> {
 
   const day = new Date(started).toISOString().slice(0, 10);
   const minute = Math.floor(started / 60_000);
-  const ip = clientIp(request);
+  const client = clientId(request);
 
+  const counters: Counter[] = [
+    { key: `openweather:ip:${client}:m:${minute}`, ttlSeconds: 120, limit: IP_LIMIT_PER_MINUTE },
+    { key: `openweather:ip:${client}:d:${day}`, ttlSeconds: 172_800, limit: IP_LIMIT_PER_DAY },
+  ];
+  if (endpoint === 'data/3.0/onecall') {
+    counters.push({
+      key: `openweather:calls:${day}`,
+      ttlSeconds: 172_800,
+      limit: DAILY_CALL_LIMIT,
+    });
+  }
+
+  let dailyCount: number | undefined;
   try {
-    const [perMinute, perDay] = await increment([
-      { key: `openweather:ip:${ip}:m:${minute}`, ttlSeconds: 120 },
-      { key: `openweather:ip:${ip}:d:${day}`, ttlSeconds: 172_800 },
-    ]);
-    if (perMinute > IP_LIMIT_PER_MINUTE || perDay > IP_LIMIT_PER_DAY) {
-      return reject(429, 'Too many requests from this client');
-    }
+    // One round trip; a request blocked per client never reaches the shared daily count.
+    const { counts, exceeded } = await count(counters);
+    dailyCount = counts[2];
+    if (exceeded === 2) return reject(429, 'Daily API call limit reached', { dailyCount });
+    if (exceeded !== null) return reject(429, 'Too many requests from this client');
   } catch (error) {
     // Fail closed: if the counter can't be read, don't risk going over the limit.
     return reject(503, 'Rate limiter unavailable', { error: errorMessage(error) });
   }
-
-  let dailyCount: number | undefined;
-  if (endpoint === 'data/3.0/onecall') {
-    try {
-      [dailyCount] = await increment([{ key: `openweather:calls:${day}`, ttlSeconds: 172_800 }]);
-    } catch (error) {
-      return reject(503, 'Rate limiter unavailable', { error: errorMessage(error) });
-    }
-    if (dailyCount > DAILY_CALL_LIMIT) {
-      return reject(429, 'Daily API call limit reached', { dailyCount });
-    }
-    if (dailyCount === Math.ceil(DAILY_CALL_LIMIT * QUOTA_WARNING_RATIO)) {
-      console.warn(
-        JSON.stringify({ event: 'openweather_quota_warning', dailyCount, limit: DAILY_CALL_LIMIT }),
-      );
-    }
+  if (dailyCount === Math.ceil(DAILY_CALL_LIMIT * QUOTA_WARNING_RATIO)) {
+    console.warn(
+      JSON.stringify({ event: 'openweather_quota_warning', dailyCount, limit: DAILY_CALL_LIMIT }),
+    );
   }
 
   upstreamParams.set('appid', apiKey);

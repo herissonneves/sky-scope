@@ -56,9 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Coverage only counts `.ts`/`.tsx` files (it used to try to parse `src/mocks/README.md`).
 - `pnpm preview` serves the `api/` functions and the production security headers.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
+- **Per-client limit** — IPv6 clients are counted by their /64 prefix (one user can switch addresses inside it at will), and IPv4-mapped IPv6 addresses count as the IPv4 address. The default daily limit per client dropped from 200 to 60 requests (`OPEN_WEATHER_IP_LIMIT_PER_DAY`), so a handful of clients can no longer use up the 1000-a-day cap.
+- **One Redis round trip** — all of a request's counters (per minute, per day, and the One Call daily cap) are counted by one Lua script, which stops at the first counter over its limit, so a request blocked per client never spends the shared cap.
 
 ### Fixed
 
+- In production the proxy no longer falls back to per-instance in-memory counters when Upstash Redis is not configured (that silently lifted the daily cap); it answers `503` and logs `Upstash Redis is not configured`.
 - The rate limiter now fails closed when Redis answers `200` with an error per command, or when `OPEN_WEATHER_DAILY_LIMIT` is not a valid number (it previously let every call through).
 - The dev proxy in `vite.config.ts` no longer leaves a request hanging when the function throws, and forwards response headers.
 

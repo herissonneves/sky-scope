@@ -12,6 +12,7 @@ async function loadHandler(env: Record<string, string | undefined> = {}): Promis
     KV_REST_API_TOKEN: undefined,
     UPSTASH_REDIS_REST_URL: undefined,
     UPSTASH_REDIS_REST_TOKEN: undefined,
+    VERCEL_ENV: undefined,
   };
   for (const [name, value] of Object.entries({ ...defaults, ...env })) vi.stubEnv(name, value);
   vi.resetModules();
@@ -122,7 +123,7 @@ describe('POST /api/client-error', () => {
       KV_REST_API_URL: 'https://redis.example.com',
       KV_REST_API_TOKEN: 'token',
     });
-    fetchMock.mockResolvedValueOnce(Response.json([{ error: 'down' }, { result: 1 }]));
+    fetchMock.mockResolvedValueOnce(Response.json([{ error: 'down' }]));
 
     const res = await POST(report(VALID));
 
@@ -135,12 +136,25 @@ describe('POST /api/client-error', () => {
       KV_REST_API_URL: 'https://redis.example.com',
       KV_REST_API_TOKEN: 'token',
     });
-    fetchMock.mockResolvedValueOnce(Response.json([{ result: 1 }, { result: 1 }]));
+    fetchMock.mockResolvedValueOnce(Response.json([{ result: [1] }]));
 
-    await POST(report(VALID, { 'x-forwarded-for': '1.2.3.4' }));
+    const res = await POST(report(VALID, { 'x-forwarded-for': '1.2.3.4' }));
 
+    expect(res.status).toBe(204);
     const [command] = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as string[][];
-    expect(command[0]).toBe('INCR');
-    expect(command[1]).toMatch(/^client-error:ip:1\.2\.3\.4:m:\d+$/);
+    expect(command[0]).toBe('EVAL');
+    expect(command[2]).toBe('1');
+    expect(command[3]).toMatch(/^client-error:ip:1\.2\.3\.4:m:\d+$/);
+    expect(command.slice(4)).toEqual(['120', '10']);
+  });
+
+  it('answers 429 when the Redis count is over the limit', async () => {
+    const POST = await loadHandler({
+      KV_REST_API_URL: 'https://redis.example.com',
+      KV_REST_API_TOKEN: 'token',
+    });
+    fetchMock.mockResolvedValueOnce(Response.json([{ result: [11] }]));
+
+    expect((await POST(report(VALID))).status).toBe(429);
   });
 });
