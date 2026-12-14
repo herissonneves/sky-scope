@@ -4,7 +4,7 @@ A small weather web app built with **TypeScript**, **Vite**, and **React 19**. I
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite)](https://vitejs.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite)](https://vitejs.dev/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 
 ---
@@ -29,15 +29,15 @@ The UI uses **CSS Modules** and global **design tokens** (light/dark and contras
 
 | Area                | Choice                                                                   |
 | ------------------- | ------------------------------------------------------------------------ |
-| Runtime / bundler   | Vite 7                                                                   |
+| Runtime / bundler   | Vite 8                                                                   |
 | Language            | TypeScript 5.9                                                           |
 | UI                  | React 19 + CSS Modules                                                   |
 | Theming             | CSS custom properties (Material-style tokens)                            |
 | Weather & geocoding | OpenWeatherMap (Geocoding 1.0 + One Call 3.0)                            |
-| Package manager     | pnpm 10+                                                                 |
+| Package manager     | pnpm 12                                                                  |
 | Lint / format       | ESLint 9 (flat config), TypeScript ESLint, React / React Hooks, Prettier |
-| Tests               | Vitest + jsdom + Testing Library                                         |
-| CI                  | GitHub Actions (lint, typecheck, tests, build on PRs and `main`)         |
+| Tests               | Vitest + jsdom + Testing Library; Playwright + axe-core (E2E)            |
+| CI                  | GitHub Actions (lint, format, typecheck, tests, build, audit, E2E)       |
 
 ---
 

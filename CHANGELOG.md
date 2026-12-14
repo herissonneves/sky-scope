@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Dependencies** — Vite 8, `@vitejs/plugin-react` 6 and React 19.3; `@types/node` stays on 24 to match the runtime. Dependabot skips ESLint 10 and TypeScript 7 until the ESLint plugins and typescript-eslint support them. The bundle grew from 67 to 75 KB gzip, all of it from React 19.3.
+- `vite.config.ts` imports the functions in `api/` with their `.ts` extension, as Vite's native config loader (planned as the default in a later major) requires; the build no longer prints a warning about it.
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
 - Coordinates are rounded to 2 decimals (about 1 km) in the browser and the proxy, for privacy and better CDN cache hits.
 - Geocoding responses are cached for 24 hours at the edge.
