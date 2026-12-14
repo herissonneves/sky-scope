@@ -31,6 +31,8 @@
  * logs, and a `"openweather_quota_warning"` line when the daily count crosses 80% of the cap.
  */
 
+import { clientIp, increment, readLimit } from './_lib/rateLimit.js';
+
 type Endpoint = 'geo/1.0/direct' | 'geo/1.0/reverse' | 'data/3.0/onecall';
 
 const COORDINATE_DECIMALS = 2;
@@ -39,7 +41,6 @@ const MAX_GEO_RESULTS = 5;
 const ONE_CALL_EXCLUDE = 'minutely,hourly,daily,alerts';
 
 const UPSTREAM_TIMEOUT_MS = 5_000;
-const REDIS_TIMEOUT_MS = 2_000;
 
 /** Share of the daily cap at which a quota warning is logged. */
 const QUOTA_WARNING_RATIO = 0.8;
@@ -53,16 +54,6 @@ const CACHE_CONTROL: Record<Endpoint, string> = {
   'geo/1.0/reverse': 'public, s-maxage=86400, stale-while-revalidate=3600',
   'data/3.0/onecall': 'public, s-maxage=600, stale-while-revalidate=60',
 };
-
-/** Reads a non-negative integer from the environment; anything else falls back to the default. */
-function readLimit(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const value = Number(raw);
-  if (Number.isInteger(value) && value >= 0) return value;
-  console.error(JSON.stringify({ event: 'openweather_config_error', variable: name, value: raw }));
-  return fallback;
-}
 
 const DAILY_CALL_LIMIT = readLimit('OPEN_WEATHER_DAILY_LIMIT', 1000);
 const IP_LIMIT_PER_MINUTE = readLimit('OPEN_WEATHER_IP_LIMIT_PER_MINUTE', 20);
@@ -117,72 +108,6 @@ function buildUpstreamParams(endpoint: Endpoint, params: URLSearchParams): URLSe
 
 function isEndpoint(value: string): value is Endpoint {
   return Object.hasOwn(CACHE_CONTROL, value);
-}
-
-/** Vercel sets `x-forwarded-for` itself (client values are overwritten), so its first entry is the client. */
-function clientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return forwarded || request.headers.get('x-real-ip')?.trim() || 'unknown';
-}
-
-// ---------------------------------------------------------------------------------------------
-// Counters
-// ---------------------------------------------------------------------------------------------
-
-interface Counter {
-  key: string;
-  ttlSeconds: number;
-}
-
-const memoryCounters = new Map<string, { count: number; expiresAt: number }>();
-
-function incrementInMemory(counters: Counter[]): number[] {
-  const now = Date.now();
-  for (const [key, entry] of memoryCounters) {
-    if (entry.expiresAt <= now) memoryCounters.delete(key);
-  }
-  return counters.map(({ key, ttlSeconds }) => {
-    const entry = memoryCounters.get(key) ?? { count: 0, expiresAt: now + ttlSeconds * 1000 };
-    entry.count += 1;
-    memoryCounters.set(key, entry);
-    return entry.count;
-  });
-}
-
-/**
- * Increments every counter (one Redis round trip) and returns the new totals in order.
- * Throws if Redis fails, times out, or answers anything but an integer for each `INCR`:
- * the Upstash pipeline answers 200 with `{ error }` per failed command, which must not pass.
- */
-async function increment(counters: Counter[]): Promise<number[]> {
-  const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return incrementInMemory(counters);
-
-  const res = await fetch(`${url}/pipeline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify(
-      counters.flatMap(({ key, ttlSeconds }) => [
-        ['INCR', key],
-        ['EXPIRE', key, String(ttlSeconds)],
-      ]),
-    ),
-    signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`Redis HTTP ${res.status}`);
-
-  const results = (await res.json()) as unknown;
-  if (!Array.isArray(results) || results.length !== counters.length * 2) {
-    throw new Error('Unexpected Redis response');
-  }
-  return counters.map((_, i) => {
-    const result = (results[i * 2] as { result?: unknown } | null)?.result;
-    if (typeof result !== 'number' || !Number.isInteger(result)) {
-      throw new Error('Unexpected Redis INCR result');
-    }
-    return result;
-  });
 }
 
 // ---------------------------------------------------------------------------------------------
