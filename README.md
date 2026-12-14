@@ -43,7 +43,7 @@ The UI uses **CSS Modules** and global **design tokens** (light/dark and contras
 
 ## Prerequisites
 
-- **Node.js** 18+
+- **Node.js** 24 (what CI and Vercel use, pinned in `engines`; 20.19+ also works locally)
 - **pnpm** 10+ (recommended; the repo pins a `packageManager` field in `package.json`)
 - An OpenWeatherMap **API key** when not using mocks ([create an account](https://openweathermap.org/api))
 
