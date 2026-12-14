@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Accessibility** — status messages, errors and a one-line weather summary are announced to screen readers (`role="status"`); the search is a labelled `role="search"` form; the page has a `<main>` landmark and an `<h1>`; keyboard focus is always visible; transitions respect `prefers-reduced-motion`; the high-contrast themes follow `prefers-contrast: more`.
 - **Accessibility checks** — `eslint-plugin-jsx-a11y` in lint and axe-core tests on the main states of the page.
 
+- **Security headers** — `vercel.json` adds a strict Content-Security-Policy, `Permissions-Policy`, `Referrer-Policy`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and HSTS, and a one-year immutable cache for hashed build assets.
+
 ### Changed
 
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
@@ -29,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Geocoding responses are cached for 24 hours at the edge.
 - The search stays usable while the location loads; a city the user searches for wins over the location. During a search the field stays focused and editable (it used to be disabled, which dropped keyboard focus), and a second submit is ignored.
 - Focus and hover styles of the search are plain CSS (`:focus-visible`, `:focus-within`, `:hover`) instead of React state.
+- Roboto is self-hosted (`@fontsource/roboto`, Latin subset, weights 400/500/700) instead of loaded from Google Fonts: no third-party request, no render-blocking external CSS.
+- The theme script moved from an inline `<script>` to `public/theme.js`, so the CSP can forbid inline scripts.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 
 ### Fixed

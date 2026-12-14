@@ -94,6 +94,8 @@ The proxy protects the OpenWeather quota in layers:
 
 Serverless instances don't share memory, so for hard global limits connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counters automatically. Without them each instance counts on its own. If Redis is configured but unreachable, slow, or answers something unexpected, the proxy refuses calls (`503`) instead of risking going over the limit.
 
+**Security headers.** `vercel.json` sends a strict Content-Security-Policy (scripts, styles, fonts and requests only from the site itself, no inline scripts, no framing), plus `Permissions-Policy` (location only for this site), `Referrer-Policy`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and HSTS. The theme script lives in `public/theme.js` for that reason, and Roboto is self-hosted through `@fontsource/roboto` instead of Google Fonts. Because of the CSP, the Vercel toolbar does not load on preview deployments.
+
 **Logs.** Every request writes one JSON line with `"event":"openweather_proxy"` (endpoint, status, upstream status, daily count, duration) to the Vercel function logs; server-side failures go to the error log with their cause. When the daily count reaches 80% of the cap, the proxy logs `"event":"openweather_quota_warning"`, which you can alert on with a Vercel log drain or a log search.
 
 One Call 3.0 is billed per call, so as a second safeguard also set a **daily call limit** in your [OpenWeather billing plan](https://home.openweathermap.org/subscriptions).

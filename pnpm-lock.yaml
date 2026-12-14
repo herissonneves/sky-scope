@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/roboto':
+        specifier: 5.3.1
+        version: 5.3.1
       react:
         specifier: ^19.2.4
         version: 19.2.4
@@ -593,6 +596,9 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource/roboto@5.3.1':
+    resolution: {integrity: sha512-tkzW42hwQnrcWdr3yjZldgTslD3z9l8z93BE478r/hAWTDKoq4fZR6tgAaGVheYH8j+M/ffa8R8iaDPsau2fyw==}
 
   '@humanfs/core@0.19.1':
     resolution: {integrity: sha512-5DyQ4+1JEUzejeK1JGICcideyfUbGixgS9jNgex5nqkW+cY7WZhxBigmieN5Qnw9ZosSNVC9KQKyb+GUaGyKUA==}
@@ -2712,6 +2718,8 @@ snapshots:
       levn: 0.4.1
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource/roboto@5.3.1': {}
 
   '@humanfs/core@0.19.1': {}
 
