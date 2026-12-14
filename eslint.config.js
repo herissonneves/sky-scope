@@ -9,7 +9,13 @@ import tseslint from 'typescript-eslint';
 export default [
   // Ignorar arquivos
   {
-    ignores: ['dist/**', 'node_modules/**'],
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'coverage/**',
+      'playwright-report/**',
+      'test-results/**',
+    ],
   },
 
   // Configuração recomendada do ESLint
@@ -79,6 +85,35 @@ export default [
         },
       },
       'import/extensions': ['.js', '.jsx', '.ts', '.tsx'],
+    },
+  },
+
+  // Funções da Vercel, testes, E2E e arquivos de configuração (Node)
+  {
+    files: ['api/**/*.ts', 'tests/**/*.ts', 'e2e/**/*.ts', '*.config.ts'],
+
+    languageOptions: {
+      parser: tsParser,
+      parserOptions: {
+        project: './tsconfig.node.json',
+        sourceType: 'module',
+      },
+    },
+
+    plugins: {
+      import: importPlugin,
+    },
+
+    rules: {
+      'import/order': [
+        'error',
+        {
+          groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
+          'newlines-between': 'always',
+          alphabetize: { order: 'asc', caseInsensitive: true },
+        },
+      ],
+      'import/no-duplicates': 'error',
     },
   },
 ];

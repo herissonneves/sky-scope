@@ -1,52 +1,76 @@
-import path from 'path';
+import { readFileSync } from 'node:fs';
+
 import react from '@vitejs/plugin-react';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
 
 import { POST as clientErrorHandler } from './api/client-error';
 import { GET as openWeatherProxy } from './api/openweather';
 
 type Handler = (request: Request) => Promise<Response>;
 
-/** Routes served from the Vercel Functions in `api/` during `pnpm dev`, so no Vercel CLI is needed. */
+/** Routes served from the Vercel Functions in `api/` locally, so no Vercel CLI is needed. */
 const DEV_FUNCTIONS: Record<string, Handler> = {
   '/api/openweather': openWeatherProxy,
   '/api/client-error': clientErrorHandler,
 };
 
-function vercelFunctionsDevServer(): Plugin {
-  return {
-    name: 'vercel-functions-dev-server',
-    configureServer(server) {
-      for (const [route, handler] of Object.entries(DEV_FUNCTIONS)) {
-        server.middlewares.use(route, async (req, res) => {
-          try {
-            const headers = new Headers();
-            for (const [name, value] of Object.entries(req.headers)) {
-              if (typeof value === 'string') headers.set(name, value);
-            }
-            const chunks: Buffer[] = [];
-            for await (const chunk of req) chunks.push(chunk as Buffer);
-            const response = await handler(
-              new Request(`http://localhost${req.originalUrl}`, {
-                method: req.method,
-                headers,
-                body:
-                  req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks),
-              }),
-            );
-            res.statusCode = response.status;
-            response.headers.forEach((value, name) => res.setHeader(name, value));
-            res.end(await response.text());
-          } catch (error) {
-            server.config.logger.error(`[vercel-functions-dev-server] ${String(error)}`);
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ message: 'Dev server error' }));
-          }
-        });
+function mountFunctions(server: ViteDevServer | PreviewServer): void {
+  for (const [route, handler] of Object.entries(DEV_FUNCTIONS)) {
+    server.middlewares.use(route, async (req, res) => {
+      try {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(req.headers)) {
+          if (typeof value === 'string') headers.set(name, value);
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const response = await handler(
+          new Request(`http://localhost${req.originalUrl}`, {
+            method: req.method,
+            headers,
+            body: req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks),
+          }),
+        );
+        res.statusCode = response.status;
+        response.headers.forEach((value, name) => res.setHeader(name, value));
+        res.end(await response.text());
+      } catch (error) {
+        server.config.logger.error(`[vercel-functions] ${String(error)}`);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ message: 'Dev server error' }));
       }
-    },
+    });
+  }
+}
+
+/** Serves the functions in `api/` for `pnpm dev` and `pnpm preview` (used by the E2E tests). */
+function vercelFunctions(): Plugin {
+  return {
+    name: 'vercel-functions',
+    configureServer: mountFunctions,
+    configurePreviewServer: mountFunctions,
   };
+}
+
+/**
+ * The headers `vercel.json` sends in production, for `pnpm preview`, so the E2E tests run the
+ * build under the real CSP. HSTS and `upgrade-insecure-requests` are left out: preview is plain
+ * HTTP on localhost.
+ */
+function productionHeaders(): Record<string, string> {
+  const config = JSON.parse(readFileSync('vercel.json', 'utf8')) as {
+    headers: { source: string; headers: { key: string; value: string }[] }[];
+  };
+  const rule = config.headers.find((r) => r.source === '/(.*)');
+  const headers = Object.fromEntries((rule?.headers ?? []).map((h) => [h.key, h.value]));
+  delete headers['Strict-Transport-Security'];
+  headers['Content-Security-Policy'] = headers['Content-Security-Policy']
+    .split(';')
+    .map((d) => d.trim())
+    .filter((d) => d !== 'upgrade-insecure-requests')
+    .join('; ');
+  return headers;
 }
 
 export default defineConfig(({ mode }) => {
@@ -55,14 +79,13 @@ export default defineConfig(({ mode }) => {
   if (OPEN_WEATHER_API_KEY) process.env.OPEN_WEATHER_API_KEY = OPEN_WEATHER_API_KEY;
 
   return {
-    plugins: [react(), vercelFunctionsDevServer()],
+    plugins: [react(), vercelFunctions()],
     server: {
       port: 5173,
     },
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname, './src'),
-      },
+    preview: {
+      port: 4173,
+      headers: productionHeaders(),
     },
   };
 });

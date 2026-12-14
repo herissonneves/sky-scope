@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Error boundary** — a render error shows a message with a "Recarregar" button instead of a blank page.
 - **Vercel Web Analytics and Speed Insights** — cookieless page views and Core Web Vitals (enable them in the Vercel project).
 
+- **End-to-end tests** — Playwright tests in `e2e/` against the production build in mock mode, under the `vercel.json` headers (search, same-name places, location button, axe, CSP, error reporting); a separate CI job runs them.
+- **Dependency hygiene** — Dependabot for npm and GitHub Actions; `pnpm audit --prod` in CI.
+
 ### Changed
 
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
@@ -48,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Geolocation no longer asks for high accuracy (faster, less battery; city level is enough).
 - The counters, client IP and env-limit helpers of the proxy moved to `api/_lib/rateLimit.ts`, shared with `/api/client-error`. The invalid-limit log event is now `config_error`.
 - `pnpm dev` serves every function in `api/` (not only the proxy) and forwards request bodies.
+- TypeScript uses `moduleResolution: "Bundler"` and `noEmit` (the Vite setup), the unused `@` path alias is gone, and ESLint's import rules now also cover `api/`, `tests/`, `e2e/` and the config files.
+- `typescript-eslint` moved to `devDependencies`; the unused `ts-node` was removed; `package.json` is `private` with a description.
+- Coverage only counts `.ts`/`.tsx` files (it used to try to parse `src/mocks/README.md`).
+- `pnpm preview` serves the `api/` functions and the production security headers.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 
 ### Fixed

@@ -27,17 +27,17 @@ The UI uses **CSS Modules** and global **design tokens** (light/dark and contras
 
 ## Tech stack
 
-| Area | Choice |
-|------|--------|
-| Runtime / bundler | Vite 7 |
-| Language | TypeScript 5.9 |
-| UI | React 19 + CSS Modules |
-| Theming | CSS custom properties (Material-style tokens) |
-| Weather & geocoding | OpenWeatherMap (Geocoding 1.0 + One Call 3.0) |
-| Package manager | pnpm 10+ |
-| Lint / format | ESLint 9 (flat config), TypeScript ESLint, React / React Hooks, Prettier |
-| Tests | Vitest + jsdom + Testing Library |
-| CI | GitHub Actions (lint, typecheck, tests, build on PRs and `main`) |
+| Area                | Choice                                                                   |
+| ------------------- | ------------------------------------------------------------------------ |
+| Runtime / bundler   | Vite 7                                                                   |
+| Language            | TypeScript 5.9                                                           |
+| UI                  | React 19 + CSS Modules                                                   |
+| Theming             | CSS custom properties (Material-style tokens)                            |
+| Weather & geocoding | OpenWeatherMap (Geocoding 1.0 + One Call 3.0)                            |
+| Package manager     | pnpm 10+                                                                 |
+| Lint / format       | ESLint 9 (flat config), TypeScript ESLint, React / React Hooks, Prettier |
+| Tests               | Vitest + jsdom + Testing Library                                         |
+| CI                  | GitHub Actions (lint, typecheck, tests, build on PRs and `main`)         |
 
 ---
 
@@ -61,15 +61,15 @@ pnpm install
 
 Copy `.env.example` to `.env` and set:
 
-| Variable | Description |
-|----------|-------------|
-| `OPEN_WEATHER_API_KEY` | OpenWeatherMap API key, read only on the server by the `/api/openweather` proxy (not required when mocks are enabled) |
-| `VITE_USE_MOCK_API` | Set to `true` to use built-in mock responses instead of the network |
-| `OPEN_WEATHER_DAILY_LIMIT` | Optional. Max One Call requests the proxy sends to OpenWeather per UTC day (default `1000`) |
-| `OPEN_WEATHER_IP_LIMIT_PER_MINUTE` | Optional. Max proxy requests per client IP per minute (default `20`) |
-| `OPEN_WEATHER_IP_LIMIT_PER_DAY` | Optional. Max proxy requests per client IP per UTC day (default `200`) |
-| `CLIENT_ERROR_LIMIT_PER_MINUTE` | Optional. Max frontend error reports accepted per client IP per minute (default `10`) |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the limits global |
+| Variable                                | Description                                                                                                           |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `OPEN_WEATHER_API_KEY`                  | OpenWeatherMap API key, read only on the server by the `/api/openweather` proxy (not required when mocks are enabled) |
+| `VITE_USE_MOCK_API`                     | Set to `true` to use built-in mock responses instead of the network                                                   |
+| `OPEN_WEATHER_DAILY_LIMIT`              | Optional. Max One Call requests the proxy sends to OpenWeather per UTC day (default `1000`)                           |
+| `OPEN_WEATHER_IP_LIMIT_PER_MINUTE`      | Optional. Max proxy requests per client IP per minute (default `20`)                                                  |
+| `OPEN_WEATHER_IP_LIMIT_PER_DAY`         | Optional. Max proxy requests per client IP per UTC day (default `200`)                                                |
+| `CLIENT_ERROR_LIMIT_PER_MINUTE`         | Optional. Max frontend error reports accepted per client IP per minute (default `10`)                                 |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the limits global                           |
 
 ```env
 OPEN_WEATHER_API_KEY=your_key_here
@@ -110,34 +110,44 @@ One Call 3.0 is billed per call, so as a second safeguard also set a **daily cal
 ```bash
 pnpm dev          # dev server (default: http://localhost:5173)
 pnpm build        # production build → dist/
-pnpm preview      # serve the production build locally
+pnpm preview      # serve the production build locally (with the vercel.json headers and the api/ functions)
 pnpm lint         # ESLint
 pnpm lint:fix     # ESLint with --fix
 pnpm format       # Prettier (write)
+pnpm format:check # Prettier (check only, as in CI)
 pnpm typecheck    # tsc for the app (src/) and for the proxy, tests and configs
 pnpm test         # Vitest, single run
 pnpm test:watch   # Vitest in watch mode
 pnpm test:coverage # Vitest with a v8 coverage report (coverage/)
+pnpm test:e2e     # Playwright: builds in mock mode and tests it in Chromium
 ```
 
 App tests sit next to the code they cover (`src/**/*.test.ts(x)`). The proxy tests live in
 `tests/api/` rather than `api/`, because Vercel turns every file under `api/` into a function.
 They mock `fetch`, so OpenWeather and Upstash Redis are never called and no secrets are needed.
-The CI workflow (`.github/workflows/ci.yml`) runs lint, typecheck, tests and build on every pull
-request and on pushes to `main`.
+The end-to-end tests in `e2e/` build the app in mock mode (no API key needed), serve it with
+`vite preview` under the same security headers as `vercel.json`, and drive it in Chromium: city
+search, choosing between places with the same name, the location button, axe accessibility checks,
+no CSP violations, and error reporting. The first run needs the browser:
+`pnpm exec playwright install chromium`.
+
+The CI workflow (`.github/workflows/ci.yml`) runs lint, Prettier, typecheck, unit tests with coverage, build
+and `pnpm audit --prod` in one job and the E2E tests in another, on every pull request and on
+pushes to `main`. Dependabot (`.github/dependabot.yml`) opens weekly update PRs for npm packages
+(minor and patch grouped, releases younger than 3 days skipped) and GitHub Actions.
 
 ---
 
 ## Features (current)
 
-| Feature | Notes |
-|---------|--------|
-| **GPS weather** | `navigator.geolocation` without high accuracy (city level is enough), 10s timeout, 5-minute `maximumAge`; coordinates cached briefly in `sessionStorage` before calling the weather stack |
-| **Reverse geocode** | Place name for map coordinates via OpenWeather reverse endpoint (cached like other API JSON) |
-| **City search** | Forward geocode (distinct places, repeats removed) → the user picks one if there are several → One Call; prefers `local_names.pt` for the label when present |
-| **Current conditions** | °C and Portuguese descriptions from the API (`units=metric&lang=pt_br`, set by the proxy); wind m/s → km/h |
-| **Client cache** | `sessionStorage` TTL (default 10 minutes) for geocode, reverse geocode, and One Call payloads when not in mock mode |
-| **Mocks** | Fixtures + simulated latency; see [`src/mocks/README.md`](src/mocks/README.md) |
+| Feature                | Notes                                                                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **GPS weather**        | `navigator.geolocation` without high accuracy (city level is enough), 10s timeout, 5-minute `maximumAge`; coordinates cached briefly in `sessionStorage` before calling the weather stack |
+| **Reverse geocode**    | Place name for map coordinates via OpenWeather reverse endpoint (cached like other API JSON)                                                                                              |
+| **City search**        | Forward geocode (distinct places, repeats removed) → the user picks one if there are several → One Call; prefers `local_names.pt` for the label when present                              |
+| **Current conditions** | °C and Portuguese descriptions from the API (`units=metric&lang=pt_br`, set by the proxy); wind m/s → km/h                                                                                |
+| **Client cache**       | `sessionStorage` TTL (default 10 minutes) for geocode, reverse geocode, and One Call payloads when not in mock mode                                                                       |
+| **Mocks**              | Fixtures + simulated latency; see [`src/mocks/README.md`](src/mocks/README.md)                                                                                                            |
 
 ---
 
@@ -189,10 +199,10 @@ sky-scope/
 
 ## Contributing
 
-1. Fork the repository  
-2. Create a branch (`git checkout -b feature/your-feature`)  
-3. Commit with clear messages (Conventional Commits are welcome)  
-4. Push and open a Pull Request  
+1. Fork the repository
+2. Create a branch (`git checkout -b feature/your-feature`)
+3. Commit with clear messages (Conventional Commits are welcome)
+4. Push and open a Pull Request
 
 ---
 
@@ -211,8 +221,8 @@ This project is licensed under the **MIT License** — see [`LICENSE`](LICENSE).
 
 ## Acknowledgements
 
-- [OpenWeatherMap](https://openweathermap.org/) for weather and geocoding APIs  
-- [Vite](https://vitejs.dev/) for the dev and build toolchain  
-- [React](https://react.dev/) for the UI layer  
+- [OpenWeatherMap](https://openweathermap.org/) for weather and geocoding APIs
+- [Vite](https://vitejs.dev/) for the dev and build toolchain
+- [React](https://react.dev/) for the UI layer
 
 Built by Herisson Neves.

@@ -16,11 +16,11 @@ The flag is read at build time via Vite (`import.meta.env`). You do not need `OP
 
 Mock geocoding matches against each city’s `name` and `local_names.pt` / `local_names.en` (case-insensitive substring). These entries are defined in `mockGeoData`:
 
-| City           | Example queries                          |
-| -------------- | ---------------------------------------- |
-| Brasília       | `Brasília`, `brasilia`, `brasil`, …      |
-| São Paulo      | `São Paulo`, `sao paulo`, `paulo`, …     |
-| Rio de Janeiro | `Rio de Janeiro`, `rio`, `janeiro`, …    |
+| City           | Example queries                       |
+| -------------- | ------------------------------------- |
+| Brasília       | `Brasília`, `brasilia`, `brasil`, …   |
+| São Paulo      | `São Paulo`, `sao paulo`, `paulo`, …  |
+| Rio de Janeiro | `Rio de Janeiro`, `rio`, `janeiro`, … |
 
 Unknown names return an empty list, same shape as the real geocoding API when there are no hits.
 
@@ -46,13 +46,13 @@ A `current` payload aligned with the types in `src/lib/types.ts`, e.g.:
 
 `simulateApiDelay` is used to mimic network latency:
 
-- Geocoding mock: ~300 ms  
-- Weather mock: ~400 ms  
+- Geocoding mock: ~300 ms
+- Weather mock: ~400 ms
 
 ## File layout
 
-| File                 | Role                                                |
-| -------------------- | --------------------------------------------------- |
+| File                 | Role                                                           |
+| -------------------- | -------------------------------------------------------------- |
 | `weatherApiMocks.ts` | Static fixtures, delay helper, `mockGeoApi` / `mockWeatherApi` |
 
 ## Quick start
@@ -63,8 +63,8 @@ A `current` payload aligned with the types in `src/lib/types.ts`, e.g.:
 
 ## Why use mocks
 
-- No API key required for local development  
-- Predictable, repeatable data  
-- No quota usage on OpenWeatherMap  
-- Works offline  
-- Useful for demos and automated/manual testing  
+- No API key required for local development
+- Predictable, repeatable data
+- No quota usage on OpenWeatherMap
+- Works offline
+- Useful for demos and automated/manual testing

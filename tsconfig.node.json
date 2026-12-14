@@ -7,5 +7,5 @@
     "lib": ["ESNext", "DOM"],
     "types": ["node"]
   },
-  "include": ["api", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": ["api", "tests", "e2e", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
 }
