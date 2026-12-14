@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # npm packages (pnpm lockfile). Minor and patch updates come grouped in one PR a week;
+  # majors come one per PR, so each can be reviewed on its own.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    # Skip releases younger than 3 days, so a broken or compromised version has time to be pulled.
+    cooldown:
+      default-days: 3
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Sao_Paulo
+    groups:
+      actions:
+        patterns: ['*']

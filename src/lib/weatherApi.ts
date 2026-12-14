@@ -25,12 +25,12 @@ import { CityNotFoundError } from './errors.js';
 import { formatLocation } from './formatWeather.js';
 import { isOpenWeatherMockMode } from './openWeather/config.js';
 import { fetchOpenWeatherJson } from './openWeather/fetchJson.js';
-import { buildGeocodingDirectUrl, buildOneCallUrl, buildReverseGeocodingUrl } from './openWeather/urls.js';
-import type {
-  CityWeatherSnapshot,
-  GeoLocationResult,
-  WeatherData,
-} from './types.js';
+import {
+  buildGeocodingDirectUrl,
+  buildOneCallUrl,
+  buildReverseGeocodingUrl,
+} from './openWeather/urls.js';
+import type { CityWeatherSnapshot, GeoLocationResult, WeatherData } from './types.js';
 
 const GEO_RESULTS_LIMIT = 5;
 
@@ -68,10 +68,7 @@ export async function fetchCityCoordinates(cityName: string): Promise<GeoLocatio
   }
 
   const url = buildGeocodingDirectUrl(query, GEO_RESULTS_LIMIT);
-  const geoResults = await fetchOpenWeatherJson<GeoLocationResult[]>(
-    url,
-    'Geocoding',
-  );
+  const geoResults = await fetchOpenWeatherJson<GeoLocationResult[]>(url, 'Geocoding');
   writeSessionStorageCache(geoCacheKey, geoResults, DEFAULT_WEATHER_CACHE_TTL_MS);
   return geoResults;
 }
@@ -102,7 +99,10 @@ const REVERSE_GEO_LIMIT = 1;
 /**
  * Reverse geocoding — place name for map coordinates. In mock mode returns a synthetic label only.
  */
-export async function fetchReverseGeocoding(lat: number, lon: number): Promise<GeoLocationResult | null> {
+export async function fetchReverseGeocoding(
+  lat: number,
+  lon: number,
+): Promise<GeoLocationResult | null> {
   if (isOpenWeatherMockMode()) {
     return fallbackGeoForCoordinates(lat, lon);
   }
@@ -114,10 +114,7 @@ export async function fetchReverseGeocoding(lat: number, lon: number): Promise<G
   }
 
   const url = buildReverseGeocodingUrl(lat, lon, REVERSE_GEO_LIMIT);
-  const rows = await fetchOpenWeatherJson<GeoLocationResult[]>(
-    url,
-    'Reverse geocoding',
-  );
+  const rows = await fetchOpenWeatherJson<GeoLocationResult[]>(url, 'Reverse geocoding');
   const first = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
   if (first && hasFiniteCoordinates(first)) {
     writeSessionStorageCache(reverseKey, first, DEFAULT_WEATHER_CACHE_TTL_MS);
@@ -129,7 +126,10 @@ export async function fetchReverseGeocoding(lat: number, lon: number): Promise<G
 /**
  * Current weather for GPS coordinates: reverse geocode (for label) + One Call payload.
  */
-export async function fetchWeatherForCoordinates(lat: number, lon: number): Promise<CityWeatherSnapshot> {
+export async function fetchWeatherForCoordinates(
+  lat: number,
+  lon: number,
+): Promise<CityWeatherSnapshot> {
   const [weather, geoFromApi] = await Promise.all([
     fetchWeatherData(lat, lon),
     fetchReverseGeocoding(lat, lon),
