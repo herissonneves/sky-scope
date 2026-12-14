@@ -31,8 +31,12 @@
  *
  * **Logs:** every request writes one JSON line (`event: "openweather_proxy"`) to the function
  * logs, and a `"openweather_quota_warning"` line when the daily count crosses 80% of the cap.
+ *
+ * **Alerts:** reaching 80% of the cap, using it up, and Redis failing also go to
+ * `ALERT_WEBHOOK_URL` when set (see `./_lib/alert.ts`).
  */
 
+import { sendAlert } from './_lib/alert.js';
 import { clientId, count, readLimit, type Counter } from './_lib/rateLimit.js';
 
 type Endpoint = 'geo/1.0/direct' | 'geo/1.0/reverse' | 'data/3.0/onecall';
@@ -208,6 +212,13 @@ export async function GET(request: Request): Promise<Response> {
     const { counts, exceeded } = await count(counters);
     dailyCount = counts[2];
     if (exceeded === 2) {
+      // Only the first refused call of the day sends the alert (the count is shared in Redis).
+      if (dailyCount === DAILY_CALL_LIMIT + 1) {
+        await sendAlert(
+          'quota_reached',
+          `Cota diária da One Call esgotada (${DAILY_CALL_LIMIT} chamadas). O app recusa buscas até 00:00 UTC.`,
+        );
+      }
       return reject(429, 'Daily API call limit reached', { dailyCount }, 'daily_quota');
     }
     if (exceeded !== null) {
@@ -215,11 +226,19 @@ export async function GET(request: Request): Promise<Response> {
     }
   } catch (error) {
     // Fail closed: if the counter can't be read, don't risk going over the limit.
+    await sendAlert(
+      'rate_limiter_down',
+      `O proxy está recusando buscas (503): o contador no Redis falhou. Causa: ${errorMessage(error)}`,
+    );
     return reject(503, 'Rate limiter unavailable', { error: errorMessage(error) });
   }
   if (dailyCount === Math.ceil(DAILY_CALL_LIMIT * QUOTA_WARNING_RATIO)) {
     console.warn(
       JSON.stringify({ event: 'openweather_quota_warning', dailyCount, limit: DAILY_CALL_LIMIT }),
+    );
+    await sendAlert(
+      'quota_warning',
+      `${dailyCount} de ${DAILY_CALL_LIMIT} chamadas diárias da One Call já foram usadas hoje (UTC).`,
     );
   }
 

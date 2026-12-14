@@ -22,6 +22,7 @@ async function loadProxy(
     UPSTASH_REDIS_REST_URL: undefined,
     UPSTASH_REDIS_REST_TOKEN: undefined,
     VERCEL_ENV: undefined,
+    ALERT_WEBHOOK_URL: undefined,
   };
   for (const [name, value] of Object.entries({ ...defaults, ...env })) {
     vi.stubEnv(name, value);
@@ -792,6 +793,57 @@ describe('GET /api/openweather — logs', () => {
 
     expect(loggedLines(console.warn)).toEqual([
       { event: 'openweather_quota_warning', dailyCount: 4, limit: 5 },
+      {
+        event: 'alert',
+        kind: 'quota_warning',
+        text: '4 de 5 chamadas diárias da One Call já foram usadas hoje (UTC).',
+      },
     ]);
+  });
+});
+
+describe('GET /api/openweather — alerts', () => {
+  const WEBHOOK = 'https://hooks.example.com/alert';
+
+  function alertTexts(): string[] {
+    return fetchMock.mock.calls
+      .filter(([url]) => String(url) === WEBHOOK)
+      .map(([, init]) => (JSON.parse(String(init?.body)) as { content: string }).content);
+  }
+
+  it('alerts at 80% of the daily cap and when it is used up, once each', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_DAILY_LIMIT: '5', ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    for (let i = 0; i < 8; i++) await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(alertTexts()).toEqual([
+      '[SkyScope] 4 de 5 chamadas diárias da One Call já foram usadas hoje (UTC).',
+      '[SkyScope] Cota diária da One Call esgotada (5 chamadas). O app recusa buscas até 00:00 UTC.',
+    ]);
+  });
+
+  it('alerts when the rate limiter fails, with the cause', async () => {
+    const GET = await loadProxy({ VERCEL_ENV: 'production', ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+
+    expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(503);
+    expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(503);
+
+    // The second failure falls inside the cooldown.
+    expect(alertTexts()).toEqual([
+      expect.stringContaining('o contador no Redis falhou. Causa: Error: Upstash Redis is not'),
+    ]);
+  });
+
+  it('only logs the alert when no webhook is set', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_DAILY_LIMIT: '1' });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(upstreamCalls()).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"kind":"quota_warning"'));
   });
 });

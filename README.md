@@ -69,7 +69,8 @@ Copy `.env.example` to `.env` and set:
 | `OPEN_WEATHER_IP_LIMIT_PER_MINUTE`      | Optional. Max proxy requests per client IP per minute (default `20`)                                                  |
 | `OPEN_WEATHER_IP_LIMIT_PER_DAY`         | Optional. Max proxy requests per client IP per UTC day (default `60`)                                                 |
 | `CLIENT_ERROR_LIMIT_PER_MINUTE`         | Optional. Max frontend error reports accepted per client IP per minute (default `10`)                                 |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the limits global                           |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Required in production, optional locally. Upstash Redis REST credentials that make the limits global                  |
+| `ALERT_WEBHOOK_URL`                     | Optional. Discord or Slack incoming-webhook URL that receives operational alerts (see **Alerts** below)               |
 
 ```env
 OPEN_WEATHER_API_KEY=your_key_here
@@ -99,7 +100,11 @@ Serverless instances don't share memory, so for hard global limits connect a fre
 
 **Security headers.** `vercel.json` sends a strict Content-Security-Policy (scripts, styles, fonts and requests only from the site itself, no inline scripts, no framing), plus `Permissions-Policy` (location only for this site), `Referrer-Policy`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and HSTS. The theme script lives in `public/theme.js` for that reason, and Roboto is self-hosted through `@fontsource/roboto` instead of Google Fonts. Because of the CSP, the Vercel toolbar does not load on preview deployments.
 
-**Logs.** Every request writes one JSON line with `"event":"openweather_proxy"` (endpoint, status, upstream status, daily count, duration) to the Vercel function logs; server-side failures go to the error log with their cause. When the daily count reaches 80% of the cap, the proxy logs `"event":"openweather_quota_warning"`, which you can alert on with a Vercel log drain or a log search.
+**Logs.** Every request writes one JSON line with `"event":"openweather_proxy"` (endpoint, status, upstream status, daily count, duration) to the Vercel function logs; server-side failures go to the error log with their cause. When the daily count reaches 80% of the cap, the proxy logs `"event":"openweather_quota_warning"`.
+
+**Alerts.** The Vercel Hobby plan keeps function logs only briefly, so the events that need a person also go to a chat: set `ALERT_WEBHOOK_URL` to a Discord channel webhook (channel settings → Integrations → Webhooks) or a Slack incoming webhook. You get a message when the day reaches 80% of the One Call cap, when the cap is used up, when Redis fails (the proxy is answering `503`), and when a browser reports a frontend error. Each kind is sent at most once every 10 minutes per instance, alerts never contain text sent by browsers, and every alert is also logged as `"event":"alert"`.
+
+**Error reports and builds.** Each frontend report carries `release`, the short commit of the deploy (from `VERCEL_GIT_COMMIT_SHA`, `dev` locally). The build writes source maps next to the bundle (`dist/assets/*.js.map`, not linked from the code), so a minified stack from a report can be decoded against the map of that commit.
 
 One Call 3.0 is billed per call, so as a second safeguard also set a **daily call limit** in your [OpenWeather billing plan](https://home.openweathermap.org/subscriptions).
 
