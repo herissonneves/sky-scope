@@ -13,7 +13,7 @@ export class WeatherError extends Error {
 /** Geocoding returned nothing usable for the query. */
 export class CityNotFoundError extends WeatherError {}
 
-/** The proxy's daily One Call cap is used up (429 "Daily API call limit reached"). */
+/** The proxy's daily One Call cap is used up (429 with `code: "daily_quota"`). */
 export class DailyQuotaError extends WeatherError {}
 
 /** This client hit the proxy's per-IP limit (any other 429). */

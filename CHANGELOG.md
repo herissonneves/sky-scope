@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Favicon and meta tags** — an SVG favicon (no more `/favicon.ico` 404 on every visit), a `meta description`, and `theme-color` for light and dark.
+- **Alerts** — with `ALERT_WEBHOOK_URL` (Discord or Slack webhook), the proxy sends a chat message when the day reaches 80% of the One Call cap, when the cap is used up and when Redis fails, and `/api/client-error` when a browser reports an error. Fixed texts only, at most one per kind every 10 minutes per instance.
+- **Release in error reports** — frontend reports carry the deploy's short commit, and the build writes hidden source maps to decode their stacks.
 - **Daily API cap** — the `/api/openweather` proxy sends at most 1000 calls per UTC day to OpenWeather (`OPEN_WEATHER_DAILY_LIMIT`), answering `429` after that. The counter uses Upstash Redis when configured so it holds across serverless instances.
 - **CDN caching** — successful proxy responses are cached for 10 minutes at the Vercel edge.
 - **Tests** — Vitest suite for the API client, session cache, geolocation, UI and the `/api/openweather` proxy (daily limit, Redis counter, cache headers), with `fetch` and Redis mocked.
@@ -57,10 +60,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pnpm preview` serves the `api/` functions and the production security headers.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 - **Per-client limit** — IPv6 clients are counted by their /64 prefix (one user can switch addresses inside it at will), and IPv4-mapped IPv6 addresses count as the IPv4 address. The default daily limit per client dropped from 200 to 60 requests (`OPEN_WEATHER_IP_LIMIT_PER_DAY`), so a handful of clients can no longer use up the 1000-a-day cap.
+- `package.json` pins Node 24 in `engines` (Vercel follows it; CI already used 24), and the README no longer says Node 18 works.
+- The unused medium-contrast themes were removed; the high-contrast ones (`prefers-contrast: more`) stay.
+- City searches are normalised (NFC, trimmed, collapsed spaces, lower case) in the browser and the proxy, so different spellings share one CDN and session cache entry.
+- The proxy's `429` carries a `code` (`daily_quota` or `client_limit`), which the browser reads instead of matching the message text.
 - **One Redis round trip** — all of a request's counters (per minute, per day, and the One Call daily cap) are counted by one Lua script, which stops at the first counter over its limit, so a request blocked per client never spends the shared cap.
 
 ### Fixed
 
+- Location weather no longer fails when only the place name (reverse geocoding) fails; it shows under "Localização atual".
+- Choosing between same-name places no longer drops keyboard focus on `<body>`: it moves to the result's heading, or back to the search field on error.
 - In production the proxy no longer falls back to per-instance in-memory counters when Upstash Redis is not configured (that silently lifted the daily cap); it answers `503` and logs `Upstash Redis is not configured`.
 - The rate limiter now fails closed when Redis answers `200` with an error per command, or when `OPEN_WEATHER_DAILY_LIMIT` is not a valid number (it previously let every call through).
 - The dev proxy in `vite.config.ts` no longer leaves a request hanging when the function throws, and forwards response headers.

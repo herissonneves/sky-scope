@@ -2,18 +2,23 @@
  * Vercel Function that receives errors from the browser and writes them to the function logs,
  * so frontend crashes show up next to the proxy logs without a third-party service.
  *
- * Usage: `POST /api/client-error` with JSON `{ source, message, stack?, componentStack?, url? }`
+ * Usage: `POST /api/client-error` with JSON `{ source, message, stack?, componentStack?, url?, release? }`
  * (sent by `src/lib/errorReporting.ts`). Answers 204.
  *
  * Abuse limits: same-origin browser requests only, bodies up to {@link MAX_BODY_BYTES}, and at
  * most `CLIENT_ERROR_LIMIT_PER_MINUTE` reports per client IP per minute (default 10). Fields are
- * truncated before logging. Each accepted report is one JSON line with `"event":"client_error"`.
+ * truncated before logging. Each accepted report is one JSON line with `"event":"client_error"`,
+ * and a fixed-text alert to `ALERT_WEBHOOK_URL` (at most one per 10 minutes per instance).
  */
 
+import { sendAlert } from './_lib/alert.js';
 import { clientId, count, readLimit } from './_lib/rateLimit.js';
 
 const MAX_BODY_BYTES = 16_384;
 const LIMIT_PER_MINUTE = readLimit('CLIENT_ERROR_LIMIT_PER_MINUTE', 10);
+
+/** Build id sent by the browser (short commit SHA or `dev`). */
+const RELEASE_PATTERN = /^[\w.-]+$/;
 
 const SOURCES = new Set(['boundary', 'error', 'unhandledrejection']);
 
@@ -78,9 +83,16 @@ export async function POST(request: Request): Promise<Response> {
     const value = text(body[field], FIELD_LIMITS[field]);
     if (value) report[field] = value;
   }
+  const release = text(body.release, 40);
+  if (release && RELEASE_PATTERN.test(release)) report.release = release;
   const userAgent = text(request.headers.get('user-agent'), 300);
   if (userAgent) report.userAgent = userAgent;
 
   console.error(JSON.stringify({ event: 'client_error', ...report }));
+  // Fixed text only: the report itself comes from the browser and could be forged.
+  await sendAlert(
+    'client_error',
+    'Um navegador reportou um erro no frontend. Detalhes nos logs da Vercel (event "client_error").',
+  );
   return reply(204);
 }

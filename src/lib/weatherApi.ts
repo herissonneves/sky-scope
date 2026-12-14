@@ -125,6 +125,8 @@ export async function fetchReverseGeocoding(
 
 /**
  * Current weather for GPS coordinates: reverse geocode (for label) + One Call payload.
+ * The place name is only a label: if reverse geocoding fails (limit, timeout, upstream error),
+ * the weather is still shown, under the generic "Localização atual".
  */
 export async function fetchWeatherForCoordinates(
   lat: number,
@@ -132,7 +134,7 @@ export async function fetchWeatherForCoordinates(
 ): Promise<CityWeatherSnapshot> {
   const [weather, geoFromApi] = await Promise.all([
     fetchWeatherData(lat, lon),
-    fetchReverseGeocoding(lat, lon),
+    fetchReverseGeocoding(lat, lon).catch(() => null),
   ]);
   const geo = geoFromApi ?? fallbackGeoForCoordinates(lat, lon);
   return { geo, weather };

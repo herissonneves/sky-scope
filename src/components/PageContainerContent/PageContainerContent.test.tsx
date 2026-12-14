@@ -303,9 +303,44 @@ describe('PageContainerContent — search', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Santa Maria, Distrito Federal, BR' }));
 
-    expect(await screen.findByText('Santa Maria, Distrito Federal, BR')).toBeTruthy();
+    const heading = await screen.findByRole('heading', {
+      name: 'Santa Maria, Distrito Federal, BR',
+    });
     expect(screen.queryByRole('list', { name: 'Lugares encontrados' })).toBeNull();
     expect(fetchWeatherForPlace).toHaveBeenCalledWith(santaMariaDF);
+    // The chosen button is gone; focus moves to the result instead of falling to <body>.
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it('returns focus to the search field when the chosen place fails to load', async () => {
+    vi.mocked(fetchCityCandidates).mockResolvedValue([santaMariaRS, santaMariaDF]);
+    vi.mocked(fetchWeatherForPlace).mockRejectedValue(new UpstreamError(502, 'bad gateway'));
+    await renderPage();
+    search('Santa Maria');
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Santa Maria, Rio Grande do Sul, BR' }),
+    );
+
+    await screen.findByText(
+      'O serviço de clima respondeu com erro (HTTP 502). Tente novamente mais tarde.',
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Nome da cidade' })),
+    );
+  });
+
+  it('does not move focus when a search ends without a choice', async () => {
+    vi.mocked(fetchCityCandidates).mockResolvedValue([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
+    await renderPage();
+    const button = locationButton();
+    button.focus();
+
+    search('Recife');
+
+    await screen.findByRole('heading', { name: 'Recife, Pernambuco, BR' });
+    expect(document.activeElement).toBe(button);
   });
 
   it('shows progress and errors after choosing a place', async () => {

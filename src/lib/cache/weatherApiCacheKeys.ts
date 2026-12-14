@@ -3,13 +3,14 @@
  * Keys are namespaced by type so geocoding and One Call payloads never collide.
  */
 
-import { formatCoordinate } from '../openWeather/urls.js';
+import { formatCoordinate, normalizeCityQuery } from '../openWeather/urls.js';
 
 /**
- * Geocoding cache key: normalised query (trim + lower case) so case-only differences hit the same entry.
+ * Geocoding cache key: the query normalised like the request (see `normalizeCityQuery`), so
+ * case and spacing differences hit the same entry.
  */
-export function buildGeocodingCacheKey(normalisedQuery: string): string {
-  return `geo:${encodeURIComponent(normalisedQuery.toLowerCase())}`;
+export function buildGeocodingCacheKey(query: string): string {
+  return `geo:${encodeURIComponent(normalizeCityQuery(query))}`;
 }
 
 /**

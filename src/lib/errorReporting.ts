@@ -39,6 +39,8 @@ export function reportError(
       ...(componentStack ? { componentStack } : {}),
       // Path only: the query string can hold what the user typed.
       url: location.pathname,
+      // Which deploy crashed; source maps for it are in the build (`build.sourcemap: 'hidden'`).
+      release: import.meta.env.VITE_RELEASE,
     });
     const blob = new Blob([body], { type: 'application/json' });
     if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(ENDPOINT, blob)) return;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useWeather } from '../../hooks/useWeather.js';
 import { CityLabel } from '../CityLabel/CityLabel.js';
@@ -13,10 +13,24 @@ import styles from './PageContainerContent.module.css';
 export function PageContainerContent() {
   const [query, setQuery] = useState('');
   const { status, weather, candidates, busy, canLocate, search, choose, locate } = useWeather();
+  const resultRef = useRef<HTMLHeadingElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  /**
+   * Choosing a place removes the list, and with it the focused button. Once the choice settles,
+   * focus moves to the result's heading, or back to the search field if there is no result.
+   */
+  const focusAfterChoiceRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusAfterChoiceRef.current || busy) return;
+    focusAfterChoiceRef.current = false;
+    (resultRef.current ?? searchRef.current)?.focus();
+  }, [busy, weather, status]);
 
   return (
     <>
       <SearchInput
+        ref={searchRef}
         value={query}
         onChange={setQuery}
         onSearch={() => void search(query)}
@@ -25,7 +39,7 @@ export function PageContainerContent() {
       {canLocate ? <LocationButton onLocate={() => void locate()} busy={busy} /> : null}
       {weather ? (
         <>
-          <CityLabel text={weather.location} />
+          <CityLabel ref={resultRef} text={weather.location} />
           <TemperatureCard value={weather.temperature} description={weather.description} />
           <DetailsCardsContainer
             feelsLike={weather.feelsLike}
@@ -49,7 +63,13 @@ export function PageContainerContent() {
         {status ? status.text : (weather?.summary ?? '')}
       </p>
       {candidates ? (
-        <CityOptions places={candidates} onChoose={(place) => void choose(place)} />
+        <CityOptions
+          places={candidates}
+          onChoose={(place) => {
+            focusAfterChoiceRef.current = true;
+            void choose(place);
+          }}
+        />
       ) : null}
     </>
   );

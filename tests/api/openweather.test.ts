@@ -22,6 +22,7 @@ async function loadProxy(
     UPSTASH_REDIS_REST_URL: undefined,
     UPSTASH_REDIS_REST_TOKEN: undefined,
     VERCEL_ENV: undefined,
+    ALERT_WEBHOOK_URL: undefined,
   };
   for (const [name, value] of Object.entries({ ...defaults, ...env })) {
     vi.stubEnv(name, value);
@@ -161,7 +162,7 @@ describe('GET /api/openweather — request validation', () => {
 
 describe('GET /api/openweather — forwarding', () => {
   it.each([
-    ['geo/1.0/direct', 'q=Recife&limit=5', { q: 'Recife', limit: '5' }],
+    ['geo/1.0/direct', 'q=Recife&limit=5', { q: 'recife', limit: '5' }],
     ['geo/1.0/reverse', 'lat=1&lon=2&limit=1', { lat: '1', lon: '2', limit: '1' }],
     [
       'data/3.0/onecall',
@@ -224,13 +225,18 @@ describe('GET /api/openweather — forwarding', () => {
     expect(reverse.get('limit')).toBe('1');
   });
 
-  it('trims the city query', async () => {
+  it.each([
+    ['%20Recife%20', 'recife'],
+    ['S%C3%A3o%20%20%20PAULO', 'são paulo'],
+    // "a" + combining tilde (NFD) becomes the single "ã" (NFC).
+    ['Sa%CC%83o%20Paulo', 'são paulo'],
+  ])('normalises the city query %s to %s', async (raw, expected) => {
     const GET = await loadProxy();
     fetchMock.mockResolvedValueOnce(upstreamOk());
 
-    await GET(proxyRequest('endpoint=geo/1.0/direct&q=%20Recife%20'));
+    await GET(proxyRequest(`endpoint=geo/1.0/direct&q=${raw}`));
 
-    expect(new URL(upstreamCalls()[0]).searchParams.get('q')).toBe('Recife');
+    expect(new URL(upstreamCalls()[0]).searchParams.get('q')).toBe(expected);
   });
 
   it('overrides any appid sent by the client', async () => {
@@ -352,7 +358,10 @@ describe('GET /api/openweather — daily One Call cap with the in-memory counter
     const blocked = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ message: 'Daily API call limit reached' });
+    expect(await blocked.json()).toEqual({
+      message: 'Daily API call limit reached',
+      code: 'daily_quota',
+    });
     expect(upstreamCalls()).toHaveLength(2);
   });
 
@@ -423,7 +432,10 @@ describe('GET /api/openweather — per-IP limit with the in-memory counter', () 
     const blocked = await GET(proxyRequest(GEO_QUERY, fromIp('1.1.1.1')));
 
     expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ message: 'Too many requests from this client' });
+    expect(await blocked.json()).toEqual({
+      message: 'Too many requests from this client',
+      code: 'client_limit',
+    });
     expect(upstreamCalls()).toHaveLength(20);
   });
 
@@ -600,7 +612,10 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ message: 'Daily API call limit reached' });
+    expect(await res.json()).toEqual({
+      message: 'Daily API call limit reached',
+      code: 'daily_quota',
+    });
     expect(upstreamCalls()).toHaveLength(0);
   });
 
@@ -614,7 +629,10 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ message: 'Too many requests from this client' });
+    expect(await res.json()).toEqual({
+      message: 'Too many requests from this client',
+      code: 'client_limit',
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -775,6 +793,57 @@ describe('GET /api/openweather — logs', () => {
 
     expect(loggedLines(console.warn)).toEqual([
       { event: 'openweather_quota_warning', dailyCount: 4, limit: 5 },
+      {
+        event: 'alert',
+        kind: 'quota_warning',
+        text: '4 de 5 chamadas diárias da One Call já foram usadas hoje (UTC).',
+      },
     ]);
+  });
+});
+
+describe('GET /api/openweather — alerts', () => {
+  const WEBHOOK = 'https://hooks.example.com/alert';
+
+  function alertTexts(): string[] {
+    return fetchMock.mock.calls
+      .filter(([url]) => String(url) === WEBHOOK)
+      .map(([, init]) => (JSON.parse(String(init?.body)) as { content: string }).content);
+  }
+
+  it('alerts at 80% of the daily cap and when it is used up, once each', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_DAILY_LIMIT: '5', ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    for (let i = 0; i < 8; i++) await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(alertTexts()).toEqual([
+      '[SkyScope] 4 de 5 chamadas diárias da One Call já foram usadas hoje (UTC).',
+      '[SkyScope] Cota diária da One Call esgotada (5 chamadas). O app recusa buscas até 00:00 UTC.',
+    ]);
+  });
+
+  it('alerts when the rate limiter fails, with the cause', async () => {
+    const GET = await loadProxy({ VERCEL_ENV: 'production', ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+
+    expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(503);
+    expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(503);
+
+    // The second failure falls inside the cooldown.
+    expect(alertTexts()).toEqual([
+      expect.stringContaining('o contador no Redis falhou. Causa: Error: Upstash Redis is not'),
+    ]);
+  });
+
+  it('only logs the alert when no webhook is set', async () => {
+    const GET = await loadProxy({ OPEN_WEATHER_DAILY_LIMIT: '1' });
+    fetchMock.mockImplementation(async () => upstreamOk());
+
+    await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(upstreamCalls()).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"kind":"quota_warning"'));
   });
 });

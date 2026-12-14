@@ -13,6 +13,7 @@ async function loadHandler(env: Record<string, string | undefined> = {}): Promis
     UPSTASH_REDIS_REST_URL: undefined,
     UPSTASH_REDIS_REST_TOKEN: undefined,
     VERCEL_ENV: undefined,
+    ALERT_WEBHOOK_URL: undefined,
   };
   for (const [name, value] of Object.entries({ ...defaults, ...env })) vi.stubEnv(name, value);
   vi.resetModules();
@@ -37,6 +38,7 @@ const VALID = { source: 'error', message: 'TypeError: x is undefined' };
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -156,5 +158,26 @@ describe('POST /api/client-error', () => {
     fetchMock.mockResolvedValueOnce(Response.json([{ result: [11] }]));
 
     expect((await POST(report(VALID))).status).toBe(429);
+  });
+
+  it('logs the release when it looks like a build id, and drops it otherwise', async () => {
+    const POST = await loadHandler();
+
+    await POST(report({ ...VALID, release: 'a1b2c3d' }, { 'x-forwarded-for': '7.7.7.7' }));
+    await POST(report({ ...VALID, release: '<script>' }, { 'x-forwarded-for': '7.7.7.7' }));
+
+    expect(logged().map((line) => line.release)).toEqual(['a1b2c3d', undefined]);
+  });
+
+  it('sends a fixed-text alert, never the reported text', async () => {
+    const POST = await loadHandler({ ALERT_WEBHOOK_URL: 'https://hooks.example.com/alert' });
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await POST(report({ ...VALID, message: 'click http://evil.example' }));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://hooks.example.com/alert');
+    expect(String(init?.body)).not.toContain('evil');
+    expect(String(init?.body)).toContain('reportou um erro no frontend');
   });
 });

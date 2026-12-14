@@ -80,6 +80,17 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), vercelFunctions()],
+    define: {
+      // Short commit of the deploy (Vercel sets VERCEL_GIT_COMMIT_SHA at build time), sent with
+      // error reports so a stack trace can be matched to its build.
+      'import.meta.env.VITE_RELEASE': JSON.stringify(
+        process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'dev',
+      ),
+    },
+    build: {
+      // Maps are written next to the bundle (to decode reported stacks) but not linked from it.
+      sourcemap: 'hidden',
+    },
     server: {
       port: 5173,
     },

@@ -43,6 +43,14 @@ describe('reportError', () => {
     });
   });
 
+  it('sends the build release when there is one', async () => {
+    vi.stubEnv('VITE_RELEASE', 'a1b2c3d');
+
+    reportError(new Error('x'), 'error');
+
+    expect(await beaconBody()).toMatchObject({ release: 'a1b2c3d' });
+  });
+
   it('leaves out a missing component stack', async () => {
     reportError(new Error('x'), 'boundary', { componentStack: null });
 
