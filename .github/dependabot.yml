@@ -25,6 +25,10 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: '@eslint/js'
         update-types: ['version-update:semver-major']
+      # TypeScript 7 (compilador em Go) ainda não tem a API que o typescript-eslint usa
+      # (o typescript-eslint 8 aceita typescript <6.1.0). O TS 6 continua chegando. Remover quando suportar.
+      - dependency-name: 'typescript'
+        versions: ['>=7']
 
   - package-ecosystem: github-actions
     directory: /
