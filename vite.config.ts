@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
 
-import { POST as clientErrorHandler } from './api/client-error';
-import { GET as openWeatherProxy } from './api/openweather';
+import { POST as clientErrorHandler } from './api/client-error.ts';
+import { GET as openWeatherProxy } from './api/openweather.ts';
 
 type Handler = (request: Request) => Promise<Response>;
 
