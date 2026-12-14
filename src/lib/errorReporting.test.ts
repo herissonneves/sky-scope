@@ -111,7 +111,11 @@ describe('installGlobalErrorReporting', () => {
     });
 
     remove();
+    // Vitest reports window errors that no listener of the test handles.
+    const handled = (): void => undefined;
+    window.addEventListener('error', handled);
     window.dispatchEvent(new ErrorEvent('error', { error: new Error('after') }));
+    window.removeEventListener('error', handled);
     expect(sendBeacon).toHaveBeenCalledTimes(3);
   });
 
