@@ -65,7 +65,8 @@ test('lets the user choose between places with the same name', async ({ page }) 
 
   await page.getByRole('button', { name: 'São Paulo, São Paulo, BR' }).click();
 
-  await expect(page.getByText('São Paulo, São Paulo, BR', { exact: true })).toBeVisible();
+  // The chosen button is gone: focus moves to the result's heading, not to <body>.
+  await expect(page.getByRole('heading', { name: 'São Paulo, São Paulo, BR' })).toBeFocused();
   await expect(options).toHaveCount(0);
 });
 

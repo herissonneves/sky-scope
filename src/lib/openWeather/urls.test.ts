@@ -5,6 +5,7 @@ import {
   buildOneCallUrl,
   buildReverseGeocodingUrl,
   formatCoordinate,
+  normalizeCityQuery,
 } from './urls.js';
 
 function parse(url: string) {
@@ -29,9 +30,16 @@ describe('OpenWeather proxy URLs', () => {
 
     expect(parse(url).params).toEqual({
       endpoint: 'geo/1.0/direct',
-      q: 'São Paulo & Co',
+      q: 'são paulo & co',
       limit: '5',
     });
+  });
+
+  it('normalises the city name so every spelling shares one cache entry', () => {
+    for (const spelling of ['Recife', ' recife ', 'RECIFE']) {
+      expect(parse(buildGeocodingDirectUrl(spelling, 5)).params.q).toBe('recife');
+    }
+    expect(normalizeCityQuery('  Sa\u0303o \t  PAULO ')).toBe('são paulo');
   });
 
   it('builds a reverse geocoding URL', () => {

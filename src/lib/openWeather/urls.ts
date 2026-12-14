@@ -20,8 +20,21 @@ function buildProxyUrl(endpoint: string, params: Record<string, string>): string
   return `${PROXY}?${new URLSearchParams({ endpoint, ...params })}`;
 }
 
+/**
+ * One spelling per search: Unicode NFC, trimmed, inner whitespace collapsed, lower case
+ * (OpenWeather geocoding ignores case). "Recife", "recife" and " RECIFE " then share one CDN
+ * cache entry and one `sessionStorage` entry instead of each spending the quota.
+ */
+export function normalizeCityQuery(query: string): string {
+  return query.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
+}
+
+/** Direct geocoding for a city name (normalised with {@link normalizeCityQuery}). */
 export function buildGeocodingDirectUrl(cityQuery: string, limit: number): string {
-  return buildProxyUrl('geo/1.0/direct', { q: cityQuery, limit: String(limit) });
+  return buildProxyUrl('geo/1.0/direct', {
+    q: normalizeCityQuery(cityQuery),
+    limit: String(limit),
+  });
 }
 
 export function buildReverseGeocodingUrl(lat: number, lon: number, limit: number): string {

@@ -45,13 +45,13 @@ describe('fetchCityCoordinates', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('queries the proxy with the trimmed name and a limit of 5', async () => {
+  it('queries the proxy with the normalised name and a limit of 5', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse([recifeGeo]));
 
     await expect(fetchCityCoordinates('  Recife ')).resolves.toEqual([recifeGeo]);
 
     const url = new URL(String(fetchMock.mock.calls[0][0]), 'https://sky-scope.test');
-    expect(url.searchParams.get('q')).toBe('Recife');
+    expect(url.searchParams.get('q')).toBe('recife');
     expect(url.searchParams.get('limit')).toBe('5');
   });
 
@@ -60,6 +60,7 @@ describe('fetchCityCoordinates', () => {
 
     await fetchCityCoordinates('Recife');
     await expect(fetchCityCoordinates('RECIFE')).resolves.toEqual([recifeGeo]);
+    await expect(fetchCityCoordinates(' recife ')).resolves.toEqual([recifeGeo]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -105,7 +106,10 @@ describe('fetchWeatherData', () => {
 
   it('surfaces the daily limit from the proxy as DailyQuotaError', async () => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ message: 'Daily API call limit reached' }, { status: 429 }),
+      jsonResponse(
+        { message: 'Daily API call limit reached', code: 'daily_quota' },
+        { status: 429 },
+      ),
     );
 
     await expect(fetchWeatherData(1, 2)).rejects.toBeInstanceOf(DailyQuotaError);
@@ -184,6 +188,39 @@ describe('fetchWeatherForCoordinates', () => {
     const { geo } = await fetchWeatherForCoordinates(-8.05, -34.88);
 
     expect(geo).toEqual({ name: 'Localização atual', lat: -8.05, lon: -34.88, country: '' });
+  });
+
+  it.each([
+    ['answers an HTTP error', () => jsonResponse({}, { status: 503 })],
+    ['hits the per-client limit', () => jsonResponse({ code: 'ip_limit' }, { status: 429 })],
+  ])('still shows the weather when reverse geocoding %s', async (_, reverse) => {
+    fetchMock.mockImplementation(async (input) => {
+      const endpoint = new URL(String(input), 'https://sky-scope.test').searchParams.get(
+        'endpoint',
+      );
+      return endpoint === 'geo/1.0/reverse' ? reverse() : jsonResponse(recifeWeather);
+    });
+
+    await expect(fetchWeatherForCoordinates(-8.05, -34.88)).resolves.toEqual({
+      geo: { name: 'Localização atual', lat: -8.05, lon: -34.88, country: '' },
+      weather: recifeWeather,
+    });
+  });
+
+  it('fails when the weather itself fails, even if the place name loads', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const endpoint = new URL(String(input), 'https://sky-scope.test').searchParams.get(
+        'endpoint',
+      );
+      return endpoint === 'geo/1.0/reverse'
+        ? jsonResponse([recifeGeo])
+        : jsonResponse(
+            { message: 'Daily API call limit reached', code: 'daily_quota' },
+            { status: 429 },
+          );
+    });
+
+    await expect(fetchWeatherForCoordinates(-8.05, -34.88)).rejects.toBeInstanceOf(DailyQuotaError);
   });
 });
 

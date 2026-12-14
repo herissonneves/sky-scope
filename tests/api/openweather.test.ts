@@ -161,7 +161,7 @@ describe('GET /api/openweather — request validation', () => {
 
 describe('GET /api/openweather — forwarding', () => {
   it.each([
-    ['geo/1.0/direct', 'q=Recife&limit=5', { q: 'Recife', limit: '5' }],
+    ['geo/1.0/direct', 'q=Recife&limit=5', { q: 'recife', limit: '5' }],
     ['geo/1.0/reverse', 'lat=1&lon=2&limit=1', { lat: '1', lon: '2', limit: '1' }],
     [
       'data/3.0/onecall',
@@ -224,13 +224,18 @@ describe('GET /api/openweather — forwarding', () => {
     expect(reverse.get('limit')).toBe('1');
   });
 
-  it('trims the city query', async () => {
+  it.each([
+    ['%20Recife%20', 'recife'],
+    ['S%C3%A3o%20%20%20PAULO', 'são paulo'],
+    // "a" + combining tilde (NFD) becomes the single "ã" (NFC).
+    ['Sa%CC%83o%20Paulo', 'são paulo'],
+  ])('normalises the city query %s to %s', async (raw, expected) => {
     const GET = await loadProxy();
     fetchMock.mockResolvedValueOnce(upstreamOk());
 
-    await GET(proxyRequest('endpoint=geo/1.0/direct&q=%20Recife%20'));
+    await GET(proxyRequest(`endpoint=geo/1.0/direct&q=${raw}`));
 
-    expect(new URL(upstreamCalls()[0]).searchParams.get('q')).toBe('Recife');
+    expect(new URL(upstreamCalls()[0]).searchParams.get('q')).toBe(expected);
   });
 
   it('overrides any appid sent by the client', async () => {
@@ -352,7 +357,10 @@ describe('GET /api/openweather — daily One Call cap with the in-memory counter
     const blocked = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ message: 'Daily API call limit reached' });
+    expect(await blocked.json()).toEqual({
+      message: 'Daily API call limit reached',
+      code: 'daily_quota',
+    });
     expect(upstreamCalls()).toHaveLength(2);
   });
 
@@ -423,7 +431,10 @@ describe('GET /api/openweather — per-IP limit with the in-memory counter', () 
     const blocked = await GET(proxyRequest(GEO_QUERY, fromIp('1.1.1.1')));
 
     expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ message: 'Too many requests from this client' });
+    expect(await blocked.json()).toEqual({
+      message: 'Too many requests from this client',
+      code: 'client_limit',
+    });
     expect(upstreamCalls()).toHaveLength(20);
   });
 
@@ -600,7 +611,10 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ message: 'Daily API call limit reached' });
+    expect(await res.json()).toEqual({
+      message: 'Daily API call limit reached',
+      code: 'daily_quota',
+    });
     expect(upstreamCalls()).toHaveLength(0);
   });
 
@@ -614,7 +628,10 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ message: 'Too many requests from this client' });
+    expect(await res.json()).toEqual({
+      message: 'Too many requests from this client',
+      code: 'client_limit',
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

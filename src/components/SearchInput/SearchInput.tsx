@@ -1,4 +1,4 @@
-import { useId, type FormEvent } from 'react';
+import { useId, type FormEvent, type Ref } from 'react';
 
 import styles from './SearchInput.module.css';
 
@@ -11,9 +11,11 @@ export interface SearchInputProps {
    * keyboard focus); submitting is ignored until the search ends.
    */
   busy?: boolean;
+  /** The text field, so the page can return keyboard focus to it. */
+  ref?: Ref<HTMLInputElement>;
 }
 
-export function SearchInput({ value, onChange, onSearch, busy = false }: SearchInputProps) {
+export function SearchInput({ value, onChange, onSearch, busy = false, ref }: SearchInputProps) {
   const inputId = useId();
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -27,6 +29,7 @@ export function SearchInput({ value, onChange, onSearch, busy = false }: SearchI
         Nome da cidade
       </label>
       <input
+        ref={ref}
         id={inputId}
         type="text"
         className={styles.searchInput__input}

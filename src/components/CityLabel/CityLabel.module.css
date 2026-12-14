@@ -11,5 +11,6 @@
   color: var(--md-sys-color-on-surface, #1a1b20);
   text-align: center;
   font-weight: 500;
+  line-height: 1.5;
   min-height: 1.5rem;
 }

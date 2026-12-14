@@ -27,7 +27,10 @@ describe('fetchOpenWeatherJson', () => {
 
   it('throws DailyQuotaError when the proxy answers 429 for the daily cap', async () => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ message: 'Daily API call limit reached' }, { status: 429 }),
+      jsonResponse(
+        { message: 'Daily API call limit reached', code: 'daily_quota' },
+        { status: 429 },
+      ),
     );
 
     await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(DailyQuotaError);
@@ -35,9 +38,19 @@ describe('fetchOpenWeatherJson', () => {
 
   it('throws RateLimitedError when the proxy answers 429 for this client', async () => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ message: 'Too many requests from this client' }, { status: 429 }),
+      jsonResponse(
+        { message: 'Too many requests from this client', code: 'client_limit' },
+        { status: 429 },
+      ),
     );
 
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(RateLimitedError);
+  });
+
+  it('goes by the code, not by the message text', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ message: 'Daily API call limit reached' }, { status: 429 }),
+    );
     await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(RateLimitedError);
   });
 

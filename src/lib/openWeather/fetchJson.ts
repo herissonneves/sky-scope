@@ -24,8 +24,9 @@ export async function fetchOpenWeatherJson<T>(url: string, what: string): Promis
     throw error;
   }
   if (response.status === 429) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw body?.message === 'Daily API call limit reached'
+    // The proxy sends `code` with every 429 (see `api/openweather.ts`).
+    const body = (await response.json().catch(() => null)) as { code?: string } | null;
+    throw body?.code === 'daily_quota'
       ? new DailyQuotaError(`${what}: daily limit reached`)
       : new RateLimitedError(`${what}: too many requests from this client`);
   }
