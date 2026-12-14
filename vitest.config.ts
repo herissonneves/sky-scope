@@ -1,6 +1,10 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+// Fixed time zone, so messages with local times (e.g. the daily reset at 21:00 in Brasília) are
+// the same on every machine. Test workers inherit it.
+process.env.TZ = 'America/Sao_Paulo';
+
 export default defineConfig({
   plugins: [react()],
   test: {

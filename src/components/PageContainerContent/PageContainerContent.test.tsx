@@ -165,7 +165,10 @@ describe('PageContainerContent — location', () => {
   });
 
   it.each([
-    [new DailyQuotaError('quota'), 'Limite diário de consultas atingido. Tente novamente amanhã.'],
+    [
+      new DailyQuotaError('quota'),
+      'O limite diário de consultas do app foi atingido. Tente novamente a partir das 21:00.',
+    ],
     ['falha sem Error', 'Não foi possível falar com o serviço de clima. Verifique sua conexão.'],
   ])('reports errors while loading the local weather (%s)', async (error, detail) => {
     vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
@@ -377,7 +380,7 @@ describe('PageContainerContent — search', () => {
     [new CityNotFoundError('none'), 'Nenhuma cidade encontrada com esse nome.', 'info'],
     [
       new DailyQuotaError('quota'),
-      'Limite diário de consultas atingido. Tente novamente amanhã.',
+      'O limite diário de consultas do app foi atingido. Tente novamente a partir das 21:00.',
       'error',
     ],
     [

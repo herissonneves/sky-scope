@@ -5,6 +5,7 @@
 
 import {
   CityNotFoundError,
+  ClientDailyLimitError,
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
@@ -33,6 +34,15 @@ export function chooseAmongMessage(count: number): string {
   return `Encontramos ${count} lugares com esse nome. Escolha um:`;
 }
 
+/**
+ * When the proxy's daily counters start over (00:00 UTC), in the user's local time, e.g. "21:00"
+ * in Brasília. Saying "amanhã" would be wrong for most of Brazil's evening.
+ */
+export function dailyResetTime(now: Date = new Date()): string {
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return reset.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
 /** Where the failure happened, to give the user context. */
 export type ErrorContext = 'search' | 'location';
 
@@ -42,7 +52,13 @@ function describe(error: unknown): WeatherStatus {
   }
   if (error instanceof DailyQuotaError) {
     return {
-      text: 'Limite diário de consultas atingido. Tente novamente amanhã.',
+      text: `O limite diário de consultas do app foi atingido. Tente novamente a partir das ${dailyResetTime()}.`,
+      variant: 'error',
+    };
+  }
+  if (error instanceof ClientDailyLimitError) {
+    return {
+      text: `Você atingiu o limite diário de consultas. Tente novamente a partir das ${dailyResetTime()}.`,
       variant: 'error',
     };
   }

@@ -1,14 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CityNotFoundError,
+  ClientDailyLimitError,
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
   WeatherTimeoutError,
 } from '../lib/errors.js';
 
-import { describeError } from './weatherMessages.js';
+import { dailyResetTime, describeError } from './weatherMessages.js';
 
 describe('describeError', () => {
   it.each([
@@ -16,7 +17,12 @@ describe('describeError', () => {
     [
       new DailyQuotaError('x'),
       'error',
-      'Limite diário de consultas atingido. Tente novamente amanhã.',
+      'O limite diário de consultas do app foi atingido. Tente novamente a partir das 21:00.',
+    ],
+    [
+      new ClientDailyLimitError('x'),
+      'error',
+      'Você atingiu o limite diário de consultas. Tente novamente a partir das 21:00.',
     ],
     [
       new RateLimitedError('x'),
@@ -49,8 +55,24 @@ describe('describeError', () => {
 
   it('adds context when loading the local weather fails', () => {
     expect(describeError(new DailyQuotaError('x'), 'location')).toEqual({
-      text: 'Não foi possível carregar o clima da sua localização. Limite diário de consultas atingido. Tente novamente amanhã.',
+      text: 'Não foi possível carregar o clima da sua localização. O limite diário de consultas do app foi atingido. Tente novamente a partir das 21:00.',
       variant: 'error',
     });
+  });
+});
+
+describe('dailyResetTime', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gives 00:00 UTC in local time (tests run in America/Sao_Paulo)', () => {
+    expect(dailyResetTime(new Date('2026-12-14T23:30:00Z'))).toBe('21:00');
+    expect(dailyResetTime(new Date('2026-12-15T01:00:00Z'))).toBe('21:00');
+  });
+
+  it('uses the current time by default', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-14T12:00:00Z') });
+    expect(dailyResetTime()).toBe('21:00');
   });
 });

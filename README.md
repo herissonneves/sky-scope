@@ -89,8 +89,8 @@ The proxy protects the OpenWeather quota in layers:
 
 - **Validation.** Only the three endpoints the app uses are allowed, and each has its own parameter rules (city name up to 100 characters, `limit` 1 to 5, valid latitude and longitude). Anything else is dropped or answered with `400`. Requests that a browser marks as coming from another site get `403`.
 - **Rounded coordinates.** Latitude and longitude are rounded to 2 decimals (about 1 km) in the browser and again in the proxy, so the exact position never leaves the device and nearby users share cache entries.
-- **Per-IP limit.** Each client IP can make 20 requests per minute and 60 per UTC day, about 30 lookups (`429` after that), so a few clients can't use up the quota for everyone. IPv6 clients are counted by their /64 prefix, since one user can switch addresses inside it at will. A request blocked here never counts against the daily cap.
-- **Daily cap.** At most **1000 One Call requests per UTC day** reach OpenWeather (`429` after that). Geocoding has its own free quota and is only covered by the per-IP limit.
+- **Per-IP limit.** Each client IP can make 20 requests per minute and 60 per UTC day, about 30 lookups (`429` after that, with `code: "client_minute"` or `"client_day"`), so a few clients can't use up the quota for everyone. IPv6 clients are counted by their /64 prefix, since one user can switch addresses inside it at will. A request blocked here never counts against the daily cap.
+- **Daily cap.** At most **1000 One Call requests per UTC day** reach OpenWeather (`429` with `code: "daily_quota"` after that). Geocoding has its own free quota and is only covered by the per-IP limit.
 - **CDN cache.** Successful responses carry `Cache-Control`: 10 minutes for current weather and 24 hours for geocoding, so the Vercel CDN answers repeated lookups without spending calls.
 - **Timeouts.** OpenWeather gets 5 seconds and Redis 2 seconds; the browser gives up after 10 seconds.
 
