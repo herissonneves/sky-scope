@@ -68,6 +68,7 @@ Copy `.env.example` to `.env` and set:
 | `OPEN_WEATHER_DAILY_LIMIT` | Optional. Max One Call requests the proxy sends to OpenWeather per UTC day (default `1000`) |
 | `OPEN_WEATHER_IP_LIMIT_PER_MINUTE` | Optional. Max proxy requests per client IP per minute (default `20`) |
 | `OPEN_WEATHER_IP_LIMIT_PER_DAY` | Optional. Max proxy requests per client IP per UTC day (default `200`) |
+| `CLIENT_ERROR_LIMIT_PER_MINUTE` | Optional. Max frontend error reports accepted per client IP per minute (default `10`) |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Optional, recommended on Vercel. Upstash Redis REST credentials that make the limits global |
 
 ```env
@@ -93,6 +94,8 @@ The proxy protects the OpenWeather quota in layers:
 - **Timeouts.** OpenWeather gets 5 seconds and Redis 2 seconds; the browser gives up after 10 seconds.
 
 Serverless instances don't share memory, so for hard global limits connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counters automatically. Without them each instance counts on its own. If Redis is configured but unreachable, slow, or answers something unexpected, the proxy refuses calls (`503`) instead of risking going over the limit.
+
+**Frontend monitoring.** Uncaught errors, unhandled promise rejections and React render errors (caught by an `ErrorBoundary` that shows a "Recarregar" button instead of a blank page) are sent to `POST /api/client-error`, which writes one JSON line with `"event":"client_error"` to the same Vercel function logs as the proxy. It accepts same-origin requests only, bodies up to 16 KB and 10 reports per IP per minute (`CLIENT_ERROR_LIMIT_PER_MINUTE`); the browser sends at most 5 per page load, with the page path but never the query string. Page views and Core Web Vitals use **Vercel Web Analytics** and **Speed Insights** (cookieless, served from `/_vercel/…` on this origin, so the CSP needs no change): turn both on in the Vercel project (**Analytics** and **Speed Insights** tabs) for the data to show up.
 
 **Security headers.** `vercel.json` sends a strict Content-Security-Policy (scripts, styles, fonts and requests only from the site itself, no inline scripts, no framing), plus `Permissions-Policy` (location only for this site), `Referrer-Policy`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and HSTS. The theme script lives in `public/theme.js` for that reason, and Roboto is self-hosted through `@fontsource/roboto` instead of Google Fonts. Because of the CSP, the Vercel toolbar does not load on preview deployments.
 
@@ -155,7 +158,9 @@ sky-scope/
 ├── eslint.config.js
 ├── tsconfig.json
 ├── api/
-│   └── openweather.ts          # Vercel Function: OpenWeather proxy (holds the API key)
+│   ├── openweather.ts          # Vercel Function: OpenWeather proxy (holds the API key)
+│   ├── client-error.ts         # Vercel Function: logs errors reported by the browser
+│   └── _lib/rateLimit.ts       # Shared counters (Upstash Redis or in-memory), client IP, env limits
 ├── public/
 │   └── theme.js                # Sets the light/dark/high-contrast theme before first paint
 └── src/

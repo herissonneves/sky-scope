@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Choose between places with the same name** — when a search matches several places (e.g. Santa Maria), the app lists them and the user picks one, instead of silently taking the first.
 - **"Usar minha localização" button** — the browser only asks for the location after this press. If permission was already granted, the local weather still loads on its own.
 
+- **Frontend error reporting** — uncaught errors, unhandled rejections and render errors go to `POST /api/client-error`, which logs them as `"event":"client_error"` JSON lines (same-origin only, 16 KB, 10 per IP per minute; at most 5 per page load).
+- **Error boundary** — a render error shows a message with a "Recarregar" button instead of a blank page.
+- **Vercel Web Analytics and Speed Insights** — cookieless page views and Core Web Vitals (enable them in the Vercel project).
+
 ### Changed
 
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
@@ -42,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Typed errors** — the weather client throws `CityNotFoundError`, `DailyQuotaError`, `RateLimitedError`, `WeatherTimeoutError` and `UpstreamError`; the UI maps them to Portuguese messages in one place (`src/hooks/weatherMessages.ts`) instead of matching error text.
 - One Call is requested with `units=metric&lang=pt_br` (set by the proxy), so the client no longer converts Kelvin. The `sessionStorage` cache moved to `v2` so old Kelvin payloads are not reused.
 - Geolocation no longer asks for high accuracy (faster, less battery; city level is enough).
+- The counters, client IP and env-limit helpers of the proxy moved to `api/_lib/rateLimit.ts`, shared with `/api/client-error`. The invalid-limit log event is now `config_error`.
+- `pnpm dev` serves every function in `api/` (not only the proxy) and forwards request bodies.
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 
 ### Fixed

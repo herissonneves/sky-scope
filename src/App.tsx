@@ -1,5 +1,10 @@
+import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary.js';
 import { PageContainer } from './components/PageContainer/PageContainer.js';
 
 export function App() {
-  return <PageContainer />;
+  return (
+    <ErrorBoundary>
+      <PageContainer />
+    </ErrorBoundary>
+  );
 }

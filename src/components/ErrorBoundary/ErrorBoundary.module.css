@@ -1,0 +1,33 @@
+/**
+ * ErrorBoundary - BEM
+ * Block: errorBoundary
+ * Elements: message, button
+ */
+
+.errorBoundary {
+  max-width: 25rem;
+  width: 100%;
+  margin: 2rem auto 0;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--md-sys-color-on-surface, #1a1b20);
+  background-color: var(--md-sys-color-surface-container, #ededf4);
+  border-radius: 0.75rem;
+}
+
+.errorBoundary__button {
+  margin-top: 1rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 500;
+  color: var(--md-sys-color-on-primary, #ffffff);
+  background-color: var(--md-sys-color-primary, #435e91);
+  border: none;
+  border-radius: 1rem;
+  cursor: pointer;
+}
+
+.errorBoundary__button:focus-visible {
+  outline: 0.125rem solid var(--md-sys-color-primary, #435e91);
+  outline-offset: 0.125rem;
+}

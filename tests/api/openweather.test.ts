@@ -159,7 +159,13 @@ describe('GET /api/openweather — forwarding', () => {
     [
       'data/3.0/onecall',
       'lat=1&lon=2',
-      { lat: '1', lon: '2', exclude: 'minutely,hourly,daily,alerts', units: 'metric', lang: 'pt_br' },
+      {
+        lat: '1',
+        lon: '2',
+        exclude: 'minutely,hourly,daily,alerts',
+        units: 'metric',
+        lang: 'pt_br',
+      },
     ],
   ])('forwards %s to OpenWeather with the server-side key', async (endpoint, query, expected) => {
     const GET = await loadProxy();
@@ -384,9 +390,7 @@ describe('GET /api/openweather — daily One Call cap with the in-memory counter
       for (let i = 0; i < 1000; i++) await GET(proxyRequest(ONE_CALL_QUERY));
 
       expect((await GET(proxyRequest(ONE_CALL_QUERY))).status).toBe(429);
-      expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('"event":"openweather_config_error"'),
-      );
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('"event":"config_error"'));
     },
   );
 
