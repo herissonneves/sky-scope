@@ -1,20 +1,48 @@
 /**
  * Browser geolocation with session-scoped caching. Uses the same 5-minute window as
  * `maximumAge` so repeated loads in the same tab reuse the last successful fix.
+ *
+ * The app only asks for the position when the user presses "Usar minha localização", or on load
+ * when the browser says permission was already granted (see {@link getGeolocationPermission}).
  */
 
-import { readSessionStorageCache, writeSessionStorageCache } from './cache/sessionStorageTtlCache.js';
+import {
+  readSessionStorageCache,
+  writeSessionStorageCache,
+} from './cache/sessionStorageTtlCache.js';
 
 const GEO_CACHE_KEY = 'geolocation';
 
 /** Aligns with `maximumAge` — cache TTL matches accepted stale positions from the browser. */
 const GEO_CACHE_TTL_MS = 300_000;
 
+/** City-level precision is enough (coordinates are rounded to ~1 km anyway); high accuracy is slower and costs battery. */
 const GEO_OPTIONS: PositionOptions = {
-  enableHighAccuracy: true,
+  enableHighAccuracy: false,
   timeout: 10_000,
   maximumAge: 300_000,
 };
+
+export type GeolocationPermission = PermissionState | 'unsupported';
+
+/** True when the browser has a geolocation API at all. */
+export function isGeolocationSupported(): boolean {
+  return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
+}
+
+/**
+ * The geolocation permission, without prompting the user. Browsers without the Permissions API
+ * (or that refuse the query) report `prompt`, so the app falls back to asking on a button press.
+ */
+export async function getGeolocationPermission(): Promise<GeolocationPermission> {
+  if (!isGeolocationSupported()) return 'unsupported';
+  try {
+    const status = await navigator.permissions?.query({ name: 'geolocation' });
+    return status?.state ?? 'prompt';
+  } catch {
+    return 'prompt';
+  }
+}
 
 export interface CachedGeolocation {
   latitude: number;
@@ -28,7 +56,7 @@ export interface CachedGeolocation {
  */
 export function getCachedGeolocation(): Promise<CachedGeolocation | null> {
   return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (!isGeolocationSupported()) {
       resolve(null);
       return;
     }

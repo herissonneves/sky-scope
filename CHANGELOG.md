@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Weather condition** — the temperature card shows the condition in Portuguese (e.g. "Céu limpo").
 
+- **Choose between places with the same name** — when a search matches several places (e.g. Santa Maria), the app lists them and the user picks one, instead of silently taking the first.
+- **"Usar minha localização" button** — the browser only asks for the location after this press. If permission was already granted, the local weather still loads on its own.
+
 ### Changed
 
 - The daily cap now counts only One Call requests (the billed API); geocoding is covered by the per-IP limit.
@@ -38,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **UI architecture** — page state and orchestration moved to a `useWeather` hook; formatting to the pure `formatWeather`; components only render. Cards render only when there is weather (no more `visible` props or `display: none`), and no component imports another component's CSS module.
 - **Typed errors** — the weather client throws `CityNotFoundError`, `DailyQuotaError`, `RateLimitedError`, `WeatherTimeoutError` and `UpstreamError`; the UI maps them to Portuguese messages in one place (`src/hooks/weatherMessages.ts`) instead of matching error text.
 - One Call is requested with `units=metric&lang=pt_br` (set by the proxy), so the client no longer converts Kelvin. The `sessionStorage` cache moved to `v2` so old Kelvin payloads are not reused.
+- Geolocation no longer asks for high accuracy (faster, less battery; city level is enough).
 - The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
 
 ### Fixed

@@ -1,6 +1,6 @@
 # OpenWeatherMap mocks
 
-This folder holds mock responses so you can run the app without calling the real OpenWeatherMap APIs. When mock mode is on, `fetchCityCoordinates`, `fetchWeatherData`, and `fetchCityWeather` (see `src/lib/weatherApi.ts`) delegate to the helpers in `weatherApiMocks.ts` instead of the network.
+This folder holds mock responses so you can run the app without calling the real OpenWeatherMap APIs. When mock mode is on, `fetchCityCoordinates` and `fetchWeatherData` (and so `fetchCityCandidates`, `fetchWeatherForPlace` and `fetchWeatherForCoordinates`; see `src/lib/weatherApi.ts`) delegate to the helpers in `weatherApiMocks.ts` instead of the network.
 
 ## Enabling mock mode
 

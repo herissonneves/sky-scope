@@ -6,10 +6,11 @@ import { jsonResponse, recifeGeo, recifeWeather } from '../test/fixtures.js';
 import { CityNotFoundError, DailyQuotaError } from './errors.js';
 import {
   fetchCityCoordinates,
-  fetchCityWeather,
+  fetchCityCandidates,
   fetchReverseGeocoding,
   fetchWeatherData,
   fetchWeatherForCoordinates,
+  fetchWeatherForPlace,
 } from './weatherApi.js';
 
 vi.mock('../mocks/weatherApiMocks.js', () => ({
@@ -186,33 +187,61 @@ describe('fetchWeatherForCoordinates', () => {
   });
 });
 
-describe('fetchCityWeather', () => {
-  it('loads the weather for the first result with valid coordinates', async () => {
-    const broken = { ...recifeGeo, name: 'Sem coordenadas', lat: Number.NaN };
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse([broken, recifeGeo]))
-      .mockResolvedValueOnce(jsonResponse(recifeWeather));
+describe('fetchCityCandidates', () => {
+  const santaMariaRS = {
+    name: 'Santa Maria',
+    lat: -29.68,
+    lon: -53.8,
+    country: 'BR',
+    state: 'Rio Grande do Sul',
+  };
+  const santaMariaDF = { ...santaMariaRS, lat: -16.0, lon: -48.0, state: 'Distrito Federal' };
 
-    await expect(fetchCityWeather('Recife')).resolves.toEqual({
-      geo: recifeGeo,
-      weather: recifeWeather,
-    });
+  it('returns every distinct place with coordinates', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse([santaMariaRS, santaMariaDF]));
 
-    const weatherUrl = new URL(String(fetchMock.mock.calls[1][0]), 'https://sky-scope.test');
-    expect(weatherUrl.searchParams.get('lat')).toBe('-8.05');
-    expect(weatherUrl.searchParams.get('lon')).toBe('-34.88');
+    await expect(fetchCityCandidates('Santa Maria')).resolves.toEqual([santaMariaRS, santaMariaDF]);
+  });
+
+  it('drops repeats with the same label and results without coordinates', async () => {
+    const repeat = { ...santaMariaRS, lat: -29.69 };
+    const broken = { ...santaMariaDF, lat: Number.NaN };
+    fetchMock.mockResolvedValueOnce(jsonResponse([santaMariaRS, repeat, broken]));
+
+    await expect(fetchCityCandidates('Santa Maria')).resolves.toEqual([santaMariaRS]);
   });
 
   it('throws CityNotFoundError when no city matches', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse([]));
 
-    await expect(fetchCityWeather('Atlantis')).rejects.toBeInstanceOf(CityNotFoundError);
+    await expect(fetchCityCandidates('Atlantis')).rejects.toBeInstanceOf(CityNotFoundError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('throws when no result has coordinates', async () => {
+  it('throws CityNotFoundError when no result has coordinates', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse([{ ...recifeGeo, lon: Number.NaN }]));
 
-    await expect(fetchCityWeather('Recife')).rejects.toBeInstanceOf(CityNotFoundError);
+    await expect(fetchCityCandidates('Recife')).rejects.toBeInstanceOf(CityNotFoundError);
+  });
+
+  it('throws CityNotFoundError when the API answers something that is not a list', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ cod: 200 }));
+
+    await expect(fetchCityCandidates('Recife')).rejects.toBeInstanceOf(CityNotFoundError);
+  });
+});
+
+describe('fetchWeatherForPlace', () => {
+  it('loads the weather for the chosen place', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(recifeWeather));
+
+    await expect(fetchWeatherForPlace(recifeGeo)).resolves.toEqual({
+      geo: recifeGeo,
+      weather: recifeWeather,
+    });
+
+    const weatherUrl = new URL(String(fetchMock.mock.calls[0][0]), 'https://sky-scope.test');
+    expect(weatherUrl.searchParams.get('lat')).toBe('-8.05');
+    expect(weatherUrl.searchParams.get('lon')).toBe('-34.88');
   });
 });

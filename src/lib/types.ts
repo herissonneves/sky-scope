@@ -93,7 +93,7 @@ export interface WeatherData {
   current: WeatherCurrent;
 }
 
-/** Geocoding pick plus One Call payload returned by `fetchCityWeather`. */
+/** A place plus its One Call payload (`fetchWeatherForPlace`, `fetchWeatherForCoordinates`). */
 export interface CityWeatherSnapshot {
   geo: GeoLocationResult;
   weather: WeatherData;

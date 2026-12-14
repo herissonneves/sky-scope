@@ -22,6 +22,7 @@ import {
   buildWeatherCacheKey,
 } from './cache/weatherApiCacheKeys.js';
 import { CityNotFoundError } from './errors.js';
+import { formatLocation } from './formatWeather.js';
 import { isOpenWeatherMockMode } from './openWeather/config.js';
 import { fetchOpenWeatherJson } from './openWeather/fetchJson.js';
 import { buildGeocodingDirectUrl, buildOneCallUrl, buildReverseGeocodingUrl } from './openWeather/urls.js';
@@ -138,20 +139,30 @@ export async function fetchWeatherForCoordinates(lat: number, lon: number): Prom
 }
 
 /**
- * Resolves the first geocoding hit with finite coordinates, then loads weather for that point.
+ * Distinct places that match a name, for the user to choose from. Results without coordinates
+ * are dropped, and so are repeats with the same label (OpenWeather often returns the same city
+ * twice with slightly different coordinates). Throws {@link CityNotFoundError} when none is left.
  */
-export async function fetchCityWeather(cityName: string): Promise<CityWeatherSnapshot> {
-  const geoResults = await fetchCityCoordinates(cityName);
+export async function fetchCityCandidates(cityName: string): Promise<GeoLocationResult[]> {
+  const results = await fetchCityCoordinates(cityName);
+  const seen = new Set<string>();
+  const candidates = (Array.isArray(results) ? results : [])
+    .filter(hasFiniteCoordinates)
+    .filter((geo) => {
+      const label = formatLocation(geo);
+      if (seen.has(label)) return false;
+      seen.add(label);
+      return true;
+    });
 
-  if (!Array.isArray(geoResults) || geoResults.length === 0) {
-    throw new CityNotFoundError(`No place found for "${cityName}"`);
+  if (candidates.length === 0) {
+    throw new CityNotFoundError(`No place with coordinates found for "${cityName}"`);
   }
+  return candidates;
+}
 
-  const geo = geoResults.find(hasFiniteCoordinates);
-  if (!geo) {
-    throw new CityNotFoundError(`No result with coordinates for "${cityName}"`);
-  }
-
+/** Current weather for a place picked from {@link fetchCityCandidates}. */
+export async function fetchWeatherForPlace(geo: GeoLocationResult): Promise<CityWeatherSnapshot> {
   const weather = await fetchWeatherData(geo.lat, geo.lon);
   return { geo, weather };
 }

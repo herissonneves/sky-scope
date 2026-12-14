@@ -20,11 +20,18 @@ export interface WeatherStatus {
 
 export const MESSAGES = {
   locating: 'Obtendo localização...',
+  locationUnavailable:
+    'Não foi possível obter sua localização. Verifique se o navegador tem permissão para usá-la.',
+  loadingPlaceWeather: 'Buscando previsão...',
   loadingLocalWeather: 'Buscando previsão para sua localização...',
   searching: 'Buscando cidade...',
   emptyQuery: 'Por favor, digite o nome de uma cidade.',
   noTemperature: 'Dados de temperatura não disponíveis.',
 } as const;
+
+export function chooseAmongMessage(count: number): string {
+  return `Encontramos ${count} lugares com esse nome. Escolha um:`;
+}
 
 /** Where the failure happened, to give the user context. */
 export type ErrorContext = 'search' | 'location';

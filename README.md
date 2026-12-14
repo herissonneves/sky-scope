@@ -1,6 +1,6 @@
 # Sky Scope
 
-A small weather web app built with **TypeScript**, **Vite**, and **React 19**. On load it can show **current conditions for your GPS location** (with permission); you can also **search by city**. The UI displays temperature, feels-like, humidity, and wind, with clear loading and error states.
+A small weather web app built with **TypeScript**, **Vite**, and **React 19**. It shows **current conditions for your location** (when you press "Usar minha localização", or on load if you already allowed it) or for a **city you search for**. The UI displays temperature, feels-like, humidity, and wind, with clear loading and error states.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)](https://www.typescriptlang.org/)
@@ -17,8 +17,8 @@ The UI uses **CSS Modules** and global **design tokens** (light/dark and contras
 
 ### Highlights
 
-- **Local weather on load** — after you allow location, the app resolves coordinates, reverse-geocodes a place label, and fetches current weather (same cards as search)
-- **City search** — forward geocoding, then weather for the first valid hit
+- **Local weather** — the browser asks for the location only after you press "Usar minha localização"; if you already granted permission, the app loads it on its own. It reverse-geocodes a place label and fetches the current weather (same cards as search)
+- **City search** — forward geocoding; when several places share the name (e.g. Santa Maria), you choose one from a list
 - **Session-scoped caching** — successful API JSON is stored in `sessionStorage` with a TTL to cut duplicate calls (not used for mock responses)
 - **Accessible** — screen readers hear progress, errors and a weather summary; labelled search landmark; visible keyboard focus; follows the system's light/dark, high-contrast and reduced-motion settings (checked with `eslint-plugin-jsx-a11y` and axe-core tests)
 - **Optional mock mode** — no key or network required for local demos (see [`src/mocks/README.md`](src/mocks/README.md))
@@ -129,9 +129,9 @@ request and on pushes to `main`.
 
 | Feature | Notes |
 |---------|--------|
-| **GPS weather** | `navigator.geolocation` with high accuracy, 10s timeout, 5-minute `maximumAge`; coordinates cached briefly in `sessionStorage` before calling the weather stack |
+| **GPS weather** | `navigator.geolocation` without high accuracy (city level is enough), 10s timeout, 5-minute `maximumAge`; coordinates cached briefly in `sessionStorage` before calling the weather stack |
 | **Reverse geocode** | Place name for map coordinates via OpenWeather reverse endpoint (cached like other API JSON) |
-| **City search** | Forward geocode + One Call; prefers `local_names.pt` for the label when present |
+| **City search** | Forward geocode (distinct places, repeats removed) → the user picks one if there are several → One Call; prefers `local_names.pt` for the label when present |
 | **Current conditions** | °C and Portuguese descriptions from the API (`units=metric&lang=pt_br`, set by the proxy); wind m/s → km/h |
 | **Client cache** | `sessionStorage` TTL (default 10 minutes) for geocode, reverse geocode, and One Call payloads when not in mock mode |
 | **Mocks** | Fixtures + simulated latency; see [`src/mocks/README.md`](src/mocks/README.md) |
@@ -164,7 +164,7 @@ sky-scope/
     ├── vite-env.d.ts
     ├── components/             # Presentational React components + *.module.css
     ├── hooks/
-    │   ├── useWeather.ts       # Page state: location on load, city search, status
+    │   ├── useWeather.ts       # Page state: location, city search and choice, status
     │   └── weatherMessages.ts  # Typed errors → Portuguese messages
     ├── lib/
     │   ├── weatherApi.ts       # Geocode, reverse geocode, One Call, city/coords flows

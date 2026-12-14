@@ -2,18 +2,31 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CityNotFoundError, DailyQuotaError, UpstreamError } from '../../lib/errors.js';
-import { getCachedGeolocation } from '../../lib/geolocation.js';
-import { fetchCityWeather, fetchWeatherForCoordinates } from '../../lib/index.js';
-import type { WeatherCurrent } from '../../lib/types.js';
+import {
+  getCachedGeolocation,
+  getGeolocationPermission,
+  isGeolocationSupported,
+} from '../../lib/geolocation.js';
+import {
+  fetchCityCandidates,
+  fetchWeatherForCoordinates,
+  fetchWeatherForPlace,
+} from '../../lib/index.js';
+import type { CityWeatherSnapshot, GeoLocationResult, WeatherCurrent } from '../../lib/types.js';
 import { recifeGeo, recifeWeather } from '../../test/fixtures.js';
 
 import { PageContainerContent } from './PageContainerContent.js';
 import styles from './PageContainerContent.module.css';
 
-vi.mock('../../lib/geolocation.js', () => ({ getCachedGeolocation: vi.fn() }));
+vi.mock('../../lib/geolocation.js', () => ({
+  getCachedGeolocation: vi.fn(),
+  getGeolocationPermission: vi.fn(),
+  isGeolocationSupported: vi.fn(),
+}));
 vi.mock('../../lib/index.js', () => ({
-  fetchCityWeather: vi.fn(),
+  fetchCityCandidates: vi.fn(),
   fetchWeatherForCoordinates: vi.fn(),
+  fetchWeatherForPlace: vi.fn(),
 }));
 
 function deferred<T>() {
@@ -26,8 +39,19 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const recife: CityWeatherSnapshot = { geo: recifeGeo, weather: recifeWeather };
+const olindaGeo: GeoLocationResult = { name: 'Olinda', lat: -8.01, lon: -34.85, country: 'BR' };
+const santaMariaRS: GeoLocationResult = {
+  name: 'Santa Maria',
+  lat: -29.68,
+  lon: -53.8,
+  country: 'BR',
+  state: 'Rio Grande do Sul',
+};
+const santaMariaDF: GeoLocationResult = { ...santaMariaRS, lat: -16, state: 'Distrito Federal' };
+
 function input() {
-  return screen.getByPlaceholderText<HTMLInputElement>('Digite o nome da cidade...');
+  return screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome da cidade' });
 }
 
 function isBusy() {
@@ -38,18 +62,26 @@ function status() {
   return screen.getByRole('status');
 }
 
-function submit(city: string) {
+function locationButton() {
+  return screen.getByRole('button', { name: 'Usar minha localização' });
+}
+
+function search(city: string) {
   fireEvent.change(input(), { target: { value: city } });
   fireEvent.submit(screen.getByRole('search'));
 }
 
-/** Waits for the initial location lookup to finish (searches are ignored while busy), then searches. */
-async function search(city: string) {
-  await waitFor(() => expect(isBusy()).toBe(false));
-  submit(city);
+/** Renders and waits for the permission check on mount to settle. */
+async function renderPage() {
+  const view = render(<PageContainerContent />);
+  await waitFor(() => expect(getGeolocationPermission).toHaveBeenCalled());
+  await Promise.resolve();
+  return view;
 }
 
 beforeEach(() => {
+  vi.mocked(isGeolocationSupported).mockReturnValue(true);
+  vi.mocked(getGeolocationPermission).mockResolvedValue('prompt');
   vi.mocked(getCachedGeolocation).mockResolvedValue(null);
 });
 
@@ -57,13 +89,19 @@ afterEach(() => {
   cleanup();
 });
 
-describe('PageContainerContent', () => {
-  it('shows the weather for the user location on load', async () => {
+describe('PageContainerContent — location', () => {
+  it('does not ask for the location on load without prior permission', async () => {
+    await renderPage();
+
+    expect(getCachedGeolocation).not.toHaveBeenCalled();
+    expect(status().textContent).toBe('');
+    expect(locationButton()).toBeTruthy();
+  });
+
+  it('loads the local weather on load when permission was already granted', async () => {
+    vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
     vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: -8.05, longitude: -34.88 });
-    vi.mocked(fetchWeatherForCoordinates).mockResolvedValue({
-      geo: recifeGeo,
-      weather: recifeWeather,
-    });
+    vi.mocked(fetchWeatherForCoordinates).mockResolvedValue(recife);
 
     render(<PageContainerContent />);
 
@@ -71,91 +109,59 @@ describe('PageContainerContent', () => {
     expect(fetchWeatherForCoordinates).toHaveBeenCalledWith(-8.05, -34.88);
   });
 
-  it('shows the formatted weather and condition after a search', async () => {
-    vi.mocked(fetchCityWeather).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
-    render(<PageContainerContent />);
-
-    await search('Recife');
-
-    expect(await screen.findByText('30°C')).toBeTruthy();
-    expect(screen.getByText('33°C')).toBeTruthy();
-    expect(screen.getByText('70%')).toBeTruthy();
-    expect(screen.getByText('18 km/h')).toBeTruthy();
-    expect(screen.getByText('Algumas nuvens')).toBeTruthy();
-    expect(fetchCityWeather).toHaveBeenCalledWith('Recife');
-  });
-
-  it('prefers the Portuguese name and skips a missing state', async () => {
-    const geo = {
-      name: 'Lisbon',
-      local_names: { pt: 'Lisboa' },
-      lat: 38.7,
-      lon: -9.1,
-      country: 'PT',
-    };
-    vi.mocked(fetchCityWeather).mockResolvedValue({ geo, weather: recifeWeather });
-    render(<PageContainerContent />);
-
-    await search('Lisbon');
-
-    expect(await screen.findByText('Lisboa, PT')).toBeTruthy();
-  });
-
-  it('asks for a city name when the search is blank', async () => {
-    render(<PageContainerContent />);
-    await screen.findByPlaceholderText('Digite o nome da cidade...');
-
-    await search('   ');
-
-    expect(await screen.findByText('Por favor, digite o nome de uma cidade.')).toBeTruthy();
-    expect(fetchCityWeather).not.toHaveBeenCalled();
-  });
-
-  it('tells the user when no city matches', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(new CityNotFoundError('none'));
-    render(<PageContainerContent />);
-
-    await search('Atlantis');
-
-    expect(await screen.findByText('Nenhuma cidade encontrada com esse nome.')).toBeTruthy();
-  });
-
-  it('shows the daily-limit error from the API', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(new DailyQuotaError('quota'));
-    render(<PageContainerContent />);
-
-    await search('Recife');
-
-    expect(
-      await screen.findByText('Limite diário de consultas atingido. Tente novamente amanhã.'),
-    ).toBeTruthy();
-  });
-
-  it('shows progress while locating the user, without blocking the search', async () => {
+  it('keeps the search usable while the automatic location load runs', async () => {
     const position = deferred<{ latitude: number; longitude: number } | null>();
-    const weather = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
+    vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
     vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
-    vi.mocked(fetchWeatherForCoordinates).mockReturnValue(weather.promise);
     render(<PageContainerContent />);
 
     expect(await screen.findByText('Obtendo localização...')).toBeTruthy();
     expect(isBusy()).toBe(false);
+    position.resolve(null);
+  });
 
+  it('asks for the location when the button is pressed', async () => {
+    const position = deferred<{ latitude: number; longitude: number } | null>();
+    const weather = deferred<CityWeatherSnapshot>();
+    vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
+    vi.mocked(fetchWeatherForCoordinates).mockReturnValue(weather.promise);
+    await renderPage();
+
+    fireEvent.click(locationButton());
+
+    expect(await screen.findByText('Obtendo localização...')).toBeTruthy();
+    expect(isBusy()).toBe(true);
+    expect(locationButton().getAttribute('aria-disabled')).toBe('true');
     position.resolve({ latitude: -8.05, longitude: -34.88 });
     expect(await screen.findByText('Buscando previsão para sua localização...')).toBeTruthy();
-
-    weather.resolve({ geo: recifeGeo, weather: recifeWeather });
+    weather.resolve(recife);
     expect(await screen.findByText('30°C')).toBeTruthy();
-    expect(screen.queryByText('Buscando previsão para sua localização...')).toBeNull();
     expect(isBusy()).toBe(false);
   });
 
-  it('hides the status message when the user denies location access', async () => {
-    render(<PageContainerContent />);
+  it('ignores presses while busy', async () => {
+    const position = deferred<{ latitude: number; longitude: number } | null>();
+    vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
+    await renderPage();
 
+    fireEvent.click(locationButton());
+    await waitFor(() => expect(isBusy()).toBe(true));
+    fireEvent.click(locationButton());
+
+    expect(getCachedGeolocation).toHaveBeenCalledTimes(1);
+    position.resolve(null);
+  });
+
+  it('explains when the position is not available', async () => {
+    await renderPage();
+
+    fireEvent.click(locationButton());
+
+    const message = await screen.findByText(
+      'Não foi possível obter sua localização. Verifique se o navegador tem permissão para usá-la.',
+    );
+    expect(message.className).toContain(styles.pageContainerContent__status_info);
     await waitFor(() => expect(isBusy()).toBe(false));
-    expect(screen.queryByText('Obtendo localização...')).toBeNull();
-    expect(fetchWeatherForCoordinates).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -164,19 +170,29 @@ describe('PageContainerContent', () => {
   ])('reports errors while loading the local weather (%s)', async (error, detail) => {
     vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
     vi.mocked(fetchWeatherForCoordinates).mockRejectedValue(error);
-    render(<PageContainerContent />);
+    await renderPage();
+
+    fireEvent.click(locationButton());
 
     const message = await screen.findByText(
       `Não foi possível carregar o clima da sua localização. ${detail}`,
     );
     expect(message.className).toContain(styles.pageContainerContent__status_error);
-    expect(isBusy()).toBe(false);
   });
 
-  it('ignores the location result once unmounted', async () => {
+  it('hides the button when the browser has no geolocation', async () => {
+    vi.mocked(isGeolocationSupported).mockReturnValue(false);
+    await renderPage();
+
+    expect(screen.queryByRole('button', { name: 'Usar minha localização' })).toBeNull();
+  });
+
+  it('drops the automatic location result once unmounted', async () => {
     const position = deferred<{ latitude: number; longitude: number } | null>();
+    vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
     vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
     const { unmount } = render(<PageContainerContent />);
+    await waitFor(() => expect(getCachedGeolocation).toHaveBeenCalled());
 
     unmount();
     position.resolve({ latitude: 1, longitude: 2 });
@@ -185,39 +201,178 @@ describe('PageContainerContent', () => {
     expect(fetchWeatherForCoordinates).not.toHaveBeenCalled();
   });
 
+  it('does not start the automatic load if the permission check ends after unmount', async () => {
+    const permission = deferred<PermissionState>();
+    vi.mocked(getGeolocationPermission).mockReturnValue(permission.promise);
+    const { unmount } = render(<PageContainerContent />);
+
+    unmount();
+    permission.resolve('granted');
+    await permission.promise;
+
+    expect(getCachedGeolocation).not.toHaveBeenCalled();
+  });
+
+  it('does not start the automatic load once the user has searched', async () => {
+    const permission = deferred<PermissionState>();
+    vi.mocked(getGeolocationPermission).mockReturnValue(permission.promise);
+    vi.mocked(fetchCityCandidates).mockResolvedValue([olindaGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({ geo: olindaGeo, weather: recifeWeather });
+    render(<PageContainerContent />);
+
+    search('Olinda');
+    permission.resolve('granted');
+
+    expect(await screen.findByText('Olinda, BR')).toBeTruthy();
+    expect(getCachedGeolocation).not.toHaveBeenCalled();
+  });
+
   it.each(['resolves', 'rejects'] as const)(
-    'settles quietly when the weather request %s after unmount',
+    'lets a search win over a location load that %s later',
     async (outcome) => {
-      const weather = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
-      const consoleError = vi.spyOn(console, 'error');
+      const local = deferred<CityWeatherSnapshot>();
+      vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
       vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
-      vi.mocked(fetchWeatherForCoordinates).mockReturnValue(weather.promise);
-      const { container, unmount } = render(<PageContainerContent />);
+      vi.mocked(fetchWeatherForCoordinates).mockReturnValue(local.promise);
+      vi.mocked(fetchCityCandidates).mockResolvedValue([olindaGeo]);
+      vi.mocked(fetchWeatherForPlace).mockResolvedValue({ geo: olindaGeo, weather: recifeWeather });
+      render(<PageContainerContent />);
       await waitFor(() => expect(fetchWeatherForCoordinates).toHaveBeenCalled());
 
-      unmount();
-      if (outcome === 'resolves') weather.resolve({ geo: recifeGeo, weather: recifeWeather });
-      else weather.reject(new Error('boom'));
-      await weather.promise.catch(() => undefined);
+      search('Olinda');
+      expect(await screen.findByText('Olinda, BR')).toBeTruthy();
+      if (outcome === 'resolves') local.resolve(recife);
+      else local.reject(new Error('boom'));
+      await local.promise.catch(() => undefined);
 
-      expect(container.innerHTML).toBe('');
-      expect(consoleError).not.toHaveBeenCalled();
+      expect(screen.getByText('Olinda, BR')).toBeTruthy();
+      expect(screen.queryByText(/sua localização/)).toBeNull();
     },
   );
 
-  it('shows N/A for readings missing from the API', async () => {
-    const current: Partial<WeatherCurrent> = { ...recifeWeather.current };
+  it('lets a search win over a position that arrives later', async () => {
+    const position = deferred<{ latitude: number; longitude: number } | null>();
+    vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
+    vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
+    vi.mocked(fetchCityCandidates).mockResolvedValue([olindaGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({ geo: olindaGeo, weather: recifeWeather });
+    render(<PageContainerContent />);
+    await waitFor(() => expect(getCachedGeolocation).toHaveBeenCalled());
+
+    search('Olinda');
+    expect(await screen.findByText('Olinda, BR')).toBeTruthy();
+    position.resolve({ latitude: 1, longitude: 2 });
+    await position.promise;
+
+    expect(fetchWeatherForCoordinates).not.toHaveBeenCalled();
+  });
+});
+
+describe('PageContainerContent — search', () => {
+  it('shows the weather straight away when one place matches', async () => {
+    vi.mocked(fetchCityCandidates).mockResolvedValue([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue(recife);
+    await renderPage();
+
+    search('Recife');
+
+    expect(await screen.findByText('30°C')).toBeTruthy();
+    expect(screen.getByText('Recife, Pernambuco, BR')).toBeTruthy();
+    expect(screen.getByText('33°C')).toBeTruthy();
+    expect(screen.getByText('70%')).toBeTruthy();
+    expect(screen.getByText('18 km/h')).toBeTruthy();
+    expect(screen.getByText('Algumas nuvens')).toBeTruthy();
+    expect(fetchCityCandidates).toHaveBeenCalledWith('Recife');
+    expect(fetchWeatherForPlace).toHaveBeenCalledWith(recifeGeo);
+  });
+
+  it('lets the user choose when several places share the name', async () => {
+    vi.mocked(fetchCityCandidates).mockResolvedValue([santaMariaRS, santaMariaDF]);
+    vi.mocked(fetchWeatherForPlace).mockImplementation(async (geo) => ({
+      geo,
+      weather: recifeWeather,
+    }));
+    await renderPage();
+
+    search('Santa Maria');
+
+    const list = await screen.findByRole('list', { name: 'Lugares encontrados' });
+    expect(status().textContent).toBe('Encontramos 2 lugares com esse nome. Escolha um:');
+    expect(list.querySelectorAll('button')).toHaveLength(2);
+    expect(fetchWeatherForPlace).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Santa Maria, Distrito Federal, BR' }));
+
+    expect(await screen.findByText('Santa Maria, Distrito Federal, BR')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Lugares encontrados' })).toBeNull();
+    expect(fetchWeatherForPlace).toHaveBeenCalledWith(santaMariaDF);
+  });
+
+  it('shows progress and errors after choosing a place', async () => {
+    const weather = deferred<CityWeatherSnapshot>();
+    vi.mocked(fetchCityCandidates).mockResolvedValue([santaMariaRS, santaMariaDF]);
+    vi.mocked(fetchWeatherForPlace).mockReturnValue(weather.promise);
+    await renderPage();
+    search('Santa Maria');
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Santa Maria, Rio Grande do Sul, BR' }),
+    );
+
+    expect(await screen.findByText('Buscando previsão...')).toBeTruthy();
+    weather.reject(new UpstreamError(502, 'bad gateway'));
+    expect(
+      await screen.findByText(
+        'O serviço de clima respondeu com erro (HTTP 502). Tente novamente mais tarde.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('asks for a city name when the search is blank', async () => {
+    await renderPage();
+
+    search('   ');
+
+    const message = await screen.findByText('Por favor, digite o nome de uma cidade.');
+    expect(message.className).toContain(styles.pageContainerContent__status_error);
+    expect(fetchCityCandidates).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new CityNotFoundError('none'), 'Nenhuma cidade encontrada com esse nome.', 'info'],
+    [
+      new DailyQuotaError('quota'),
+      'Limite diário de consultas atingido. Tente novamente amanhã.',
+      'error',
+    ],
+    [
+      'falha sem Error',
+      'Não foi possível falar com o serviço de clima. Verifique sua conexão.',
+      'error',
+    ],
+  ] as const)('reports %s', async (error, text, variant) => {
+    vi.mocked(fetchCityCandidates).mockRejectedValue(error);
+    await renderPage();
+
+    search('Recife');
+
+    const message = await screen.findByText(text);
+    expect(message.className).toContain(styles[`pageContainerContent__status_${variant}`]);
+  });
+
+  it('shows N/A for readings missing from the API and no condition line', async () => {
+    const current: Partial<WeatherCurrent> = { ...recifeWeather.current, weather: [] };
     delete current.feels_like;
     delete current.humidity;
     delete current.wind_speed;
-    current.weather = [];
-    vi.mocked(fetchCityWeather).mockResolvedValue({
+    vi.mocked(fetchCityCandidates).mockResolvedValue([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({
       geo: recifeGeo,
       weather: { ...recifeWeather, current: current as WeatherCurrent },
     });
-    render(<PageContainerContent />);
+    await renderPage();
 
-    await search('Recife');
+    search('Recife');
 
     expect(await screen.findByText('30°C')).toBeTruthy();
     expect(screen.getAllByText('N/A')).toHaveLength(3);
@@ -226,81 +381,62 @@ describe('PageContainerContent', () => {
 
   it('says the temperature is unavailable when the API has none', async () => {
     const current = { ...recifeWeather.current, temp: undefined as unknown as number };
-    vi.mocked(fetchCityWeather).mockResolvedValue({
+    vi.mocked(fetchCityCandidates).mockResolvedValue([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({
       geo: recifeGeo,
       weather: { ...recifeWeather, current },
     });
-    render(<PageContainerContent />);
+    await renderPage();
 
-    await search('Recife');
+    search('Recife');
 
     const message = await screen.findByText('Dados de temperatura não disponíveis.');
     expect(message.className).toContain(styles.pageContainerContent__status_info);
     expect(screen.queryByText('Recife, Pernambuco, BR')).toBeNull();
   });
 
-  it('shows the place name without state or country when they are missing', async () => {
-    vi.mocked(fetchCityWeather).mockResolvedValue({
-      geo: { name: 'Localização atual', lat: 1, lon: 2, country: '' },
-      weather: recifeWeather,
-    });
-    render(<PageContainerContent />);
-
-    await search('x');
-
-    expect(await screen.findByText('Localização atual')).toBeTruthy();
-  });
-
-  it('reports unknown search errors', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue('falha sem Error');
-    render(<PageContainerContent />);
-
-    await search('Recife');
-
-    const message = await screen.findByText(
-      'Não foi possível falar com o serviço de clima. Verifique sua conexão.',
-    );
-    expect(message.className).toContain(styles.pageContainerContent__status_error);
-  });
-
-  it('marks the search busy while it runs and clears old results', async () => {
-    const result = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
-    vi.mocked(fetchCityWeather).mockResolvedValueOnce({ geo: recifeGeo, weather: recifeWeather });
-    vi.mocked(fetchCityWeather).mockReturnValueOnce(result.promise);
-    render(<PageContainerContent />);
-    await search('Recife');
+  it('marks the search busy while it runs, clears old results and ignores a second submit', async () => {
+    const result = deferred<GeoLocationResult[]>();
+    vi.mocked(fetchCityCandidates).mockResolvedValueOnce([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue(recife);
+    await renderPage();
+    search('Recife');
     expect(await screen.findByText('30°C')).toBeTruthy();
+    vi.mocked(fetchCityCandidates).mockReturnValueOnce(result.promise);
 
-    await search('Olinda');
-
+    search('Olinda');
     expect(await screen.findByText('Buscando cidade...')).toBeTruthy();
     expect(isBusy()).toBe(true);
     expect(screen.queryByText('30°C')).toBeNull();
+    search('Caruaru');
 
+    expect(input().disabled).toBe(false);
+    expect(fetchCityCandidates).toHaveBeenCalledTimes(2);
     result.reject(new CityNotFoundError('none'));
-    const message = await screen.findByText('Nenhuma cidade encontrada com esse nome.');
-    expect(message.className).toContain(styles.pageContainerContent__status_info);
+    expect(await screen.findByText('Nenhuma cidade encontrada com esse nome.')).toBeTruthy();
     expect(isBusy()).toBe(false);
   });
 
-  it('announces progress and errors in the status region', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(new UpstreamError(500, 'boom'));
-    render(<PageContainerContent />);
+  it('drops a search result that arrives after unmount', async () => {
+    const places = deferred<GeoLocationResult[]>();
+    vi.mocked(fetchCityCandidates).mockReturnValue(places.promise);
+    const { unmount } = await renderPage();
+    search('Recife');
+    await waitFor(() => expect(isBusy()).toBe(true));
 
-    await search('Recife');
+    unmount();
+    places.resolve([recifeGeo]);
+    await places.promise;
 
-    await waitFor(() =>
-      expect(status().textContent).toBe(
-        'O serviço de clima respondeu com erro (HTTP 500). Tente novamente mais tarde.',
-      ),
-    );
+    expect(fetchWeatherForPlace).not.toHaveBeenCalled();
   });
 
   it('announces a one-line weather summary once it loads', async () => {
-    vi.mocked(fetchCityWeather).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
-    render(<PageContainerContent />);
+    vi.mocked(fetchCityCandidates).mockResolvedValue([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue(recife);
+    await renderPage();
 
-    await search('Recife');
+    search('Recife');
 
     await waitFor(() =>
       expect(status().textContent).toBe(
@@ -309,62 +445,4 @@ describe('PageContainerContent', () => {
     );
     expect(status().className).toBe('visually-hidden');
   });
-
-  it('keeps the field usable while a search runs and ignores a second submit', async () => {
-    const result = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
-    vi.mocked(fetchCityWeather).mockReturnValue(result.promise);
-    render(<PageContainerContent />);
-
-    await search('Recife');
-    await waitFor(() => expect(isBusy()).toBe(true));
-    submit('Olinda');
-
-    expect(input().disabled).toBe(false);
-    expect(input().value).toBe('Olinda');
-    expect(fetchCityWeather).toHaveBeenCalledTimes(1);
-    result.resolve({ geo: recifeGeo, weather: recifeWeather });
-    await waitFor(() => expect(isBusy()).toBe(false));
-  });
-
-  it('lets a search made while locating win over the location', async () => {
-    const position = deferred<{ latitude: number; longitude: number } | null>();
-    vi.mocked(getCachedGeolocation).mockReturnValue(position.promise);
-    vi.mocked(fetchCityWeather).mockResolvedValue({
-      geo: { ...recifeGeo, name: 'Olinda', local_names: undefined, state: undefined },
-      weather: recifeWeather,
-    });
-    render(<PageContainerContent />);
-
-    submit('Olinda');
-    expect(await screen.findByText('Olinda, BR')).toBeTruthy();
-    position.resolve({ latitude: 1, longitude: 2 });
-    await position.promise;
-
-    expect(fetchWeatherForCoordinates).not.toHaveBeenCalled();
-    expect(screen.getByText('Olinda, BR')).toBeTruthy();
-  });
-
-  it.each(['resolves', 'rejects'] as const)(
-    'ignores local weather that %s after the user searched',
-    async (outcome) => {
-      const local = deferred<{ geo: typeof recifeGeo; weather: typeof recifeWeather }>();
-      vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: 1, longitude: 2 });
-      vi.mocked(fetchWeatherForCoordinates).mockReturnValue(local.promise);
-      vi.mocked(fetchCityWeather).mockResolvedValue({
-        geo: { ...recifeGeo, name: 'Olinda', local_names: undefined, state: undefined },
-        weather: recifeWeather,
-      });
-      render(<PageContainerContent />);
-      await waitFor(() => expect(fetchWeatherForCoordinates).toHaveBeenCalled());
-
-      submit('Olinda');
-      expect(await screen.findByText('Olinda, BR')).toBeTruthy();
-      if (outcome === 'resolves') local.resolve({ geo: recifeGeo, weather: recifeWeather });
-      else local.reject(new Error('boom'));
-      await local.promise.catch(() => undefined);
-
-      expect(screen.getByText('Olinda, BR')).toBeTruthy();
-      expect(screen.queryByText(/sua localização/)).toBeNull();
-    },
-  );
 });

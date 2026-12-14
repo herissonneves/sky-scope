@@ -1,0 +1,35 @@
+/**
+ * LocationButton - BEM
+ * Block: locationButton
+ */
+
+.locationButton {
+  margin-top: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--md-sys-color-primary, #435e91);
+  background: transparent;
+  border: none;
+  border-radius: 1rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.locationButton:hover {
+  background-color: var(--md-sys-color-primary-container, #d8e2ff);
+}
+
+.locationButton:focus-visible {
+  outline: 0.125rem solid var(--md-sys-color-primary, #435e91);
+  outline-offset: 0.125rem;
+}
+
+.locationButton[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
+}

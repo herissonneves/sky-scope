@@ -4,13 +4,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App.js';
 import pageStyles from './components/PageContainer/PageContainer.module.css';
-import { fetchCityWeather } from './lib/index.js';
+import { fetchCityCandidates, fetchWeatherForPlace } from './lib/index.js';
 import { recifeGeo, recifeWeather } from './test/fixtures.js';
 
-vi.mock('./lib/geolocation.js', () => ({ getCachedGeolocation: vi.fn(async () => null) }));
+vi.mock('./lib/geolocation.js', () => ({
+  getCachedGeolocation: vi.fn(async () => null),
+  getGeolocationPermission: vi.fn(async () => 'prompt'),
+  isGeolocationSupported: vi.fn(() => true),
+}));
 vi.mock('./lib/index.js', () => ({
-  fetchCityWeather: vi.fn(),
+  fetchCityCandidates: vi.fn(),
   fetchWeatherForCoordinates: vi.fn(),
+  fetchWeatherForPlace: vi.fn(),
 }));
 
 afterEach(() => {
@@ -50,7 +55,8 @@ describe('App', () => {
   });
 
   it('has no axe violations with the weather shown', async () => {
-    vi.mocked(fetchCityWeather).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
+    vi.mocked(fetchCityCandidates).mockResolvedValue([recifeGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({ geo: recifeGeo, weather: recifeWeather });
     const { container } = render(<App />);
 
     await search('Recife');
@@ -60,11 +66,24 @@ describe('App', () => {
   });
 
   it('has no axe violations with an error shown', async () => {
-    vi.mocked(fetchCityWeather).mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.mocked(fetchCityCandidates).mockRejectedValue(new TypeError('Failed to fetch'));
     const { container } = render(<App />);
 
     await search('Recife');
     await screen.findByText(/Verifique sua conexão/);
+
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('has no axe violations with places to choose from', async () => {
+    vi.mocked(fetchCityCandidates).mockResolvedValue([
+      recifeGeo,
+      { ...recifeGeo, state: 'Outro estado', lat: 1 },
+    ]);
+    const { container } = render(<App />);
+
+    await search('Recife');
+    await screen.findByRole('list', { name: 'Lugares encontrados' });
 
     expect(await axeViolations(container)).toEqual([]);
   });

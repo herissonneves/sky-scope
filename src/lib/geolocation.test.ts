@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getCachedGeolocation } from './geolocation.js';
+import {
+  getCachedGeolocation,
+  getGeolocationPermission,
+  isGeolocationSupported,
+} from './geolocation.js';
 
 const getCurrentPosition = vi.fn<Geolocation['getCurrentPosition']>();
 
@@ -51,5 +55,64 @@ describe('getCachedGeolocation', () => {
     vi.setSystemTime(Date.now() + 5 * 60 * 1000);
     await getCachedGeolocation();
     expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('isGeolocationSupported', () => {
+  it('is true only when the browser has the API', () => {
+    expect(isGeolocationSupported()).toBe(true);
+    vi.stubGlobal('navigator', {});
+    expect(isGeolocationSupported()).toBe(false);
+  });
+});
+
+describe('getGeolocationPermission', () => {
+  function withPermissions(query: (descriptor: PermissionDescriptor) => Promise<unknown>) {
+    vi.stubGlobal('navigator', { geolocation: { getCurrentPosition }, permissions: { query } });
+  }
+
+  it('reports unsupported when there is no geolocation API', async () => {
+    vi.stubGlobal('navigator', {});
+
+    await expect(getGeolocationPermission()).resolves.toBe('unsupported');
+  });
+
+  it.each(['granted', 'prompt', 'denied'] as const)(
+    'reports %s from the Permissions API',
+    async (state) => {
+      const query = vi.fn(async () => ({ state }));
+      withPermissions(query);
+
+      await expect(getGeolocationPermission()).resolves.toBe(state);
+      expect(query).toHaveBeenCalledWith({ name: 'geolocation' });
+    },
+  );
+
+  it('reports prompt when there is no Permissions API', async () => {
+    await expect(getGeolocationPermission()).resolves.toBe('prompt');
+  });
+
+  it('reports prompt when the query fails', async () => {
+    withPermissions(async () => {
+      throw new TypeError('not supported');
+    });
+
+    await expect(getGeolocationPermission()).resolves.toBe('prompt');
+  });
+
+  it('reports prompt when the query resolves to nothing', async () => {
+    withPermissions(async () => undefined);
+
+    await expect(getGeolocationPermission()).resolves.toBe('prompt');
+  });
+});
+
+describe('position options', () => {
+  it('does not ask for high accuracy (city level is enough)', async () => {
+    succeedWith(1, 2);
+
+    await getCachedGeolocation();
+
+    expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: false });
   });
 });
