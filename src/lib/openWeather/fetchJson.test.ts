@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { jsonResponse } from '../../test/fixtures.js';
 import {
+  ClientDailyLimitError,
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
@@ -36,15 +37,28 @@ describe('fetchOpenWeatherJson', () => {
     await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(DailyQuotaError);
   });
 
-  it('throws RateLimitedError when the proxy answers 429 for this client', async () => {
+  it('throws RateLimitedError when the proxy answers 429 for the per-minute limit', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
-        { message: 'Too many requests from this client', code: 'client_limit' },
+        { message: 'Too many requests from this client', code: 'client_minute' },
         { status: 429 },
       ),
     );
 
     await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(RateLimitedError);
+  });
+
+  it('throws ClientDailyLimitError when this client used up its day', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { message: 'Daily limit reached for this client', code: 'client_day' },
+        { status: 429 },
+      ),
+    );
+
+    await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toBeInstanceOf(
+      ClientDailyLimitError,
+    );
   });
 
   it('goes by the code, not by the message text', async () => {

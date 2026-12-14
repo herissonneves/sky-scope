@@ -58,16 +58,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `typescript-eslint` moved to `devDependencies`; the unused `ts-node` was removed; `package.json` is `private` with a description.
 - Coverage only counts `.ts`/`.tsx` files (it used to try to parse `src/mocks/README.md`).
 - `pnpm preview` serves the `api/` functions and the production security headers.
-- The browser tells apart the daily cap ("tente novamente amanhã") from the per-client limit ("aguarde um minuto").
+- The browser tells apart the daily cap from the per-client limits.
 - **Per-client limit** — IPv6 clients are counted by their /64 prefix (one user can switch addresses inside it at will), and IPv4-mapped IPv6 addresses count as the IPv4 address. The default daily limit per client dropped from 200 to 60 requests (`OPEN_WEATHER_IP_LIMIT_PER_DAY`), so a handful of clients can no longer use up the 1000-a-day cap.
 - `package.json` pins Node 24 in `engines` (Vercel follows it; CI already used 24), and the README no longer says Node 18 works.
 - The unused medium-contrast themes were removed; the high-contrast ones (`prefers-contrast: more`) stay.
 - City searches are normalised (NFC, trimmed, collapsed spaces, lower case) in the browser and the proxy, so different spellings share one CDN and session cache entry.
-- The proxy's `429` carries a `code` (`daily_quota` or `client_limit`), which the browser reads instead of matching the message text.
+- The proxy's `429` carries a `code` (`daily_quota`, `client_minute` or `client_day`), which the browser reads instead of matching the message text.
 - **One Redis round trip** — all of a request's counters (per minute, per day, and the One Call daily cap) are counted by one Lua script, which stops at the first counter over its limit, so a request blocked per client never spends the shared cap.
 
 ### Fixed
 
+- **Per-client daily limit message** — a client that used up its 60 requests of the day was told to "aguardar um minuto", but stayed blocked until 00:00 UTC. The proxy's `429` now says which limit ran out (`client_minute` or `client_day`, besides `daily_quota`), and both daily messages give the reset time in the user's local time ("a partir das 21:00" in Brasília) instead of "amanhã".
 - Location weather no longer fails when only the place name (reverse geocoding) fails; it shows under "Localização atual".
 - Choosing between same-name places no longer drops keyboard focus on `<body>`: it moves to the result's heading, or back to the search field on error.
 - In production the proxy no longer falls back to per-instance in-memory counters when Upstash Redis is not configured (that silently lifted the daily cap); it answers `503` and logs `Upstash Redis is not configured`.

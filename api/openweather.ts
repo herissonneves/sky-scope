@@ -66,10 +66,11 @@ const IP_LIMIT_PER_MINUTE = readLimit('OPEN_WEATHER_IP_LIMIT_PER_MINUTE', 20);
 const IP_LIMIT_PER_DAY = readLimit('OPEN_WEATHER_IP_LIMIT_PER_DAY', 60);
 
 /**
- * Machine-readable reason sent with each 429, so the browser can tell the daily cap from the
- * per-client limit without matching the message text.
+ * Machine-readable reason sent with each 429, so the browser can tell what ran out without
+ * matching the message text: the shared daily cap, or this client's per-minute or per-day limit
+ * (the last two need different advice: wait a minute, or wait for the next UTC day).
  */
-type ErrorCode = 'daily_quota' | 'client_limit';
+type ErrorCode = 'daily_quota' | 'client_minute' | 'client_day';
 
 class BadRequest extends Error {}
 
@@ -221,8 +222,11 @@ export async function GET(request: Request): Promise<Response> {
       }
       return reject(429, 'Daily API call limit reached', { dailyCount }, 'daily_quota');
     }
-    if (exceeded !== null) {
-      return reject(429, 'Too many requests from this client', {}, 'client_limit');
+    if (exceeded === 1) {
+      return reject(429, 'Daily limit reached for this client', {}, 'client_day');
+    }
+    if (exceeded === 0) {
+      return reject(429, 'Too many requests from this client', {}, 'client_minute');
     }
   } catch (error) {
     // Fail closed: if the counter can't be read, don't risk going over the limit.

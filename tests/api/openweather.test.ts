@@ -434,7 +434,7 @@ describe('GET /api/openweather — per-IP limit with the in-memory counter', () 
     expect(blocked.status).toBe(429);
     expect(await blocked.json()).toEqual({
       message: 'Too many requests from this client',
-      code: 'client_limit',
+      code: 'client_minute',
     });
     expect(upstreamCalls()).toHaveLength(20);
   });
@@ -620,21 +620,21 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
   });
 
   it.each([
-    ['minute', redisCounts(21)],
-    ['day', redisCounts(1, 61)],
-  ])('answers 429 when the per-IP %s counter is over the limit', async (_, counts) => {
-    const GET = await loadProxy(redisEnv);
-    fetchMock.mockResolvedValueOnce(counts);
+    ['minute', redisCounts(21), 'Too many requests from this client', 'client_minute'],
+    ['day', redisCounts(1, 61), 'Daily limit reached for this client', 'client_day'],
+  ])(
+    'answers 429 when the per-IP %s counter is over the limit',
+    async (_, counts, message, code) => {
+      const GET = await loadProxy(redisEnv);
+      fetchMock.mockResolvedValueOnce(counts);
 
-    const res = await GET(proxyRequest(ONE_CALL_QUERY));
+      const res = await GET(proxyRequest(ONE_CALL_QUERY));
 
-    expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({
-      message: 'Too many requests from this client',
-      code: 'client_limit',
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual({ message, code });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('accepts the UPSTASH_REDIS_REST_* variable names', async () => {
     const GET = await loadProxy({

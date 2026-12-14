@@ -16,7 +16,10 @@ export class CityNotFoundError extends WeatherError {}
 /** The proxy's daily One Call cap is used up (429 with `code: "daily_quota"`). */
 export class DailyQuotaError extends WeatherError {}
 
-/** This client hit the proxy's per-IP limit (any other 429). */
+/** This client used up its own daily allowance on the proxy (429 with `code: "client_day"`). */
+export class ClientDailyLimitError extends WeatherError {}
+
+/** This client hit the proxy's per-minute limit (any other 429). */
 export class RateLimitedError extends WeatherError {}
 
 /** The request took longer than the client timeout. */
