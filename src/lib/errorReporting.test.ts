@@ -11,7 +11,7 @@ const sendBeacon = vi.fn<(url: string, data?: BodyInit | null) => boolean>();
 const fetchMock = vi.fn<typeof fetch>();
 
 async function beaconBody(call = 0): Promise<Record<string, unknown>> {
-  const blob = sendBeacon.mock.calls[call][1] as Blob;
+  const blob = sendBeacon.mock.calls[call]![1] as Blob;
   return JSON.parse(await blob.text()) as Record<string, unknown>;
 }
 
@@ -33,7 +33,7 @@ describe('reportError', () => {
 
     reportError(error, 'boundary', { componentStack: 'in App' });
 
-    expect(sendBeacon.mock.calls[0][0]).toBe('/api/client-error');
+    expect(sendBeacon.mock.calls[0]![0]).toBe('/api/client-error');
     expect(await beaconBody()).toEqual({
       source: 'boundary',
       message: 'TypeError: boom',

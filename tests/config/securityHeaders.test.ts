@@ -16,7 +16,7 @@ function headersFor(source: string): Record<string, string> {
 }
 
 function cspDirectives(): Record<string, string> {
-  const csp = headersFor('/(.*)')['Content-Security-Policy'];
+  const csp = headersFor('/(.*)')['Content-Security-Policy'] ?? '';
   return Object.fromEntries(
     csp
       .split(';')
@@ -59,7 +59,7 @@ describe('index.html under that CSP', () => {
     expect(scripts.length).toBeGreaterThan(0);
     for (const [, attributes, body] of scripts) {
       expect(attributes).toMatch(/\ssrc="/);
-      expect(body.trim()).toBe('');
+      expect(body?.trim()).toBe('');
     }
   });
 

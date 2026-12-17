@@ -12,7 +12,12 @@ import {
   fetchWeatherForCoordinates,
   fetchWeatherForPlace,
 } from '../../lib/index.js';
-import type { CityWeatherSnapshot, GeoLocationResult, WeatherCurrent } from '../../lib/types.js';
+import type {
+  CityWeatherSnapshot,
+  GeoLocationResult,
+  NonEmptyArray,
+  WeatherCurrent,
+} from '../../lib/types.js';
 import { recifeGeo, recifeWeather } from '../../test/fixtures.js';
 
 import { PageContainerContent } from './PageContainerContent.js';
@@ -291,10 +296,9 @@ describe('PageContainerContent — search', () => {
 
   it('lets the user choose when several places share the name', async () => {
     vi.mocked(fetchCityCandidates).mockResolvedValue([santaMariaRS, santaMariaDF]);
-    vi.mocked(fetchWeatherForPlace).mockImplementation(async (geo) => ({
-      geo,
-      weather: recifeWeather,
-    }));
+    vi.mocked(fetchWeatherForPlace).mockImplementation((geo) =>
+      Promise.resolve({ geo, weather: recifeWeather }),
+    );
     await renderPage();
 
     search('Santa Maria');
@@ -434,7 +438,7 @@ describe('PageContainerContent — search', () => {
   });
 
   it('marks the search busy while it runs, clears old results and ignores a second submit', async () => {
-    const result = deferred<GeoLocationResult[]>();
+    const result = deferred<NonEmptyArray<GeoLocationResult>>();
     vi.mocked(fetchCityCandidates).mockResolvedValueOnce([recifeGeo]);
     vi.mocked(fetchWeatherForPlace).mockResolvedValue(recife);
     await renderPage();
@@ -456,7 +460,7 @@ describe('PageContainerContent — search', () => {
   });
 
   it('drops a search result that arrives after unmount', async () => {
-    const places = deferred<GeoLocationResult[]>();
+    const places = deferred<NonEmptyArray<GeoLocationResult>>();
     vi.mocked(fetchCityCandidates).mockReturnValue(places.promise);
     const { unmount } = await renderPage();
     search('Recife');

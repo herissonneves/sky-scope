@@ -24,7 +24,9 @@ describe('fetchOpenWeatherJson', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }));
 
     await expect(fetchOpenWeatherJson('/api/x', 'Test')).resolves.toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledWith('/api/x', { signal: expect.any(AbortSignal) });
+    expect(fetchMock).toHaveBeenCalledWith('/api/x', {
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
   });
 
   it('throws DailyQuotaError when the proxy answers 429 for the daily cap', async () => {

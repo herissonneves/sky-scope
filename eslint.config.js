@@ -6,6 +6,8 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tsParser from '@typescript-eslint/parser';
 import tseslint from 'typescript-eslint';
 
+const TYPED_FILES = ['src/**/*.ts', 'src/**/*.tsx', 'api/**/*.ts'];
+
 export default [
   // Ignorar arquivos
   {
@@ -24,6 +26,22 @@ export default [
   // Configurações recomendadas do TypeScript ESLint
   ...tseslint.configs.recommended,
 
+  // Regras que usam os tipos (promessas soltas, any inseguro...) no código do app e das funções.
+  // O project service acha o tsconfig de cada arquivo pelas referências do tsconfig.json.
+  ...tseslint.configs.recommendedTypeChecked.map((config) => ({
+    ...config,
+    files: TYPED_FILES,
+  })),
+  {
+    files: TYPED_FILES,
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+
   // Configuração para arquivos do projeto
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],
@@ -31,7 +49,6 @@ export default [
     languageOptions: {
       parser: tsParser,
       parserOptions: {
-        project: './tsconfig.json',
         sourceType: 'module',
         ecmaFeatures: {
           jsx: true,
@@ -67,7 +84,8 @@ export default [
         },
       ],
       'import/named': 'error',
-      'import/default': 'error',
+      // O TypeScript já confere imports default (e entende `export =`, como o do axe-core).
+      'import/default': 'off',
       'import/no-duplicates': 'error',
     },
 
@@ -78,7 +96,7 @@ export default [
       'import/resolver': {
         typescript: {
           alwaysTryTypes: true,
-          project: './tsconfig.json',
+          project: './tsconfig.app.json',
         },
         node: {
           extensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],
@@ -95,7 +113,6 @@ export default [
     languageOptions: {
       parser: tsParser,
       parserOptions: {
-        project: './tsconfig.node.json',
         sourceType: 'module',
       },
     },

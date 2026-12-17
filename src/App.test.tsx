@@ -8,8 +8,8 @@ import { fetchCityCandidates, fetchWeatherForPlace } from './lib/index.js';
 import { recifeGeo, recifeWeather } from './test/fixtures.js';
 
 vi.mock('./lib/geolocation.js', () => ({
-  getCachedGeolocation: vi.fn(async () => null),
-  getGeolocationPermission: vi.fn(async () => 'prompt'),
+  getCachedGeolocation: vi.fn(() => Promise.resolve(null)),
+  getGeolocationPermission: vi.fn(() => Promise.resolve('prompt')),
   isGeolocationSupported: vi.fn(() => true),
 }));
 vi.mock('./lib/index.js', () => ({

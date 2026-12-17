@@ -20,10 +20,18 @@ vi.mock('../mocks/weatherApiMocks.js', () => ({
 
 const fetchMock = vi.fn<typeof fetch>();
 
+/** The URL a `fetch` call asked for (the client only passes strings, but `fetch` accepts more). */
+function requestUrl(input: RequestInfo | URL): URL {
+  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  return new URL(href, 'https://sky-scope.test');
+}
+
+function endpointOf(input: RequestInfo | URL): string {
+  return requestUrl(input).searchParams.get('endpoint') ?? '';
+}
+
 function calledEndpoints(): string[] {
-  return fetchMock.mock.calls.map(
-    ([url]) => new URL(String(url), 'https://sky-scope.test').searchParams.get('endpoint') ?? '',
-  );
+  return fetchMock.mock.calls.map(([input]) => endpointOf(input));
 }
 
 beforeEach(() => {
@@ -50,7 +58,7 @@ describe('fetchCityCoordinates', () => {
 
     await expect(fetchCityCoordinates('  Recife ')).resolves.toEqual([recifeGeo]);
 
-    const url = new URL(String(fetchMock.mock.calls[0][0]), 'https://sky-scope.test');
+    const url = requestUrl(fetchMock.mock.calls[0]![0]);
     expect(url.searchParams.get('q')).toBe('recife');
     expect(url.searchParams.get('limit')).toBe('5');
   });
@@ -66,7 +74,7 @@ describe('fetchCityCoordinates', () => {
   });
 
   it('calls the network again after the 10-minute cache expires', async () => {
-    fetchMock.mockImplementation(async () => jsonResponse([recifeGeo]));
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse([recifeGeo])));
 
     await fetchCityCoordinates('Recife');
     vi.setSystemTime(Date.now() + 10 * 60 * 1000);
@@ -142,7 +150,7 @@ describe('fetchReverseGeocoding', () => {
     ['an empty list', []],
     ['a result without coordinates', [{ ...recifeGeo, lat: Number.NaN }]],
   ])('returns null for %s and does not cache it', async (_label, body) => {
-    fetchMock.mockImplementation(async () => jsonResponse(body));
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(body)));
 
     await expect(fetchReverseGeocoding(1, 2)).resolves.toBeNull();
     await fetchReverseGeocoding(1, 2);
@@ -165,12 +173,11 @@ describe('fetchReverseGeocoding', () => {
 
 describe('fetchWeatherForCoordinates', () => {
   function respondByEndpoint(reverse: unknown) {
-    fetchMock.mockImplementation(async (input) => {
-      const endpoint = new URL(String(input), 'https://sky-scope.test').searchParams.get(
-        'endpoint',
-      );
-      return jsonResponse(endpoint === 'geo/1.0/reverse' ? reverse : recifeWeather);
-    });
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        jsonResponse(endpointOf(input) === 'geo/1.0/reverse' ? reverse : recifeWeather),
+      ),
+    );
   }
 
   it('combines the place name and the weather', async () => {
@@ -194,12 +201,11 @@ describe('fetchWeatherForCoordinates', () => {
     ['answers an HTTP error', () => jsonResponse({}, { status: 503 })],
     ['hits the per-client limit', () => jsonResponse({ code: 'ip_limit' }, { status: 429 })],
   ])('still shows the weather when reverse geocoding %s', async (_, reverse) => {
-    fetchMock.mockImplementation(async (input) => {
-      const endpoint = new URL(String(input), 'https://sky-scope.test').searchParams.get(
-        'endpoint',
-      );
-      return endpoint === 'geo/1.0/reverse' ? reverse() : jsonResponse(recifeWeather);
-    });
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        endpointOf(input) === 'geo/1.0/reverse' ? reverse() : jsonResponse(recifeWeather),
+      ),
+    );
 
     await expect(fetchWeatherForCoordinates(-8.05, -34.88)).resolves.toEqual({
       geo: { name: 'Localização atual', lat: -8.05, lon: -34.88, country: '' },
@@ -208,17 +214,16 @@ describe('fetchWeatherForCoordinates', () => {
   });
 
   it('fails when the weather itself fails, even if the place name loads', async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const endpoint = new URL(String(input), 'https://sky-scope.test').searchParams.get(
-        'endpoint',
-      );
-      return endpoint === 'geo/1.0/reverse'
-        ? jsonResponse([recifeGeo])
-        : jsonResponse(
-            { message: 'Daily API call limit reached', code: 'daily_quota' },
-            { status: 429 },
-          );
-    });
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        endpointOf(input) === 'geo/1.0/reverse'
+          ? jsonResponse([recifeGeo])
+          : jsonResponse(
+              { message: 'Daily API call limit reached', code: 'daily_quota' },
+              { status: 429 },
+            ),
+      ),
+    );
 
     await expect(fetchWeatherForCoordinates(-8.05, -34.88)).rejects.toBeInstanceOf(DailyQuotaError);
   });
@@ -277,7 +282,7 @@ describe('fetchWeatherForPlace', () => {
       weather: recifeWeather,
     });
 
-    const weatherUrl = new URL(String(fetchMock.mock.calls[0][0]), 'https://sky-scope.test');
+    const weatherUrl = requestUrl(fetchMock.mock.calls[0]![0]);
     expect(weatherUrl.searchParams.get('lat')).toBe('-8.05');
     expect(weatherUrl.searchParams.get('lon')).toBe('-34.88');
   });
