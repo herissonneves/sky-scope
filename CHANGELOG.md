@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
+### Upgrading from 1.0.0
+
+- **The API key moved to the server.** Rename `VITE_OPEN_WEATHER_API_KEY` to `OPEN_WEATHER_API_KEY` in Vercel (and `.env`): only the `/api/openweather` proxy reads it, and the old variable is no longer used. Revoke the 1.0.0 key, since it shipped in the public bundle.
+- **Production needs Upstash Redis.** Connect it in Vercel (Storage → Marketplace → Upstash), which sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Without it the proxy answers `503` in production instead of running without a shared daily cap.
+- **Node 24** (`engines` and `.nvmrc`).
+- Optional: `ALERT_WEBHOOK_URL` for alerts, and the limits listed in `.env.example`.
+
 ### Added
 
 - **CSP violation reports** — the CSP names `POST /api/csp-report` (`report-to` with `Reporting-Endpoints`, plus `report-uri` for older browsers). Violations are logged as `"event":"csp_violation"` without query strings; browser-extension noise is dropped.
@@ -112,3 +121,7 @@ First stable release of the portfolio weather app.
 
 - Root [`README.md`](README.md) in English (stack, env vars, features, project layout).
 - Mocks README in English; [`index.html`](index.html) uses `lang="pt-BR"` and `dir="ltr"` to match Portuguese UI copy.
+
+[Unreleased]: https://github.com/herissonneves/sky-scope/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/herissonneves/sky-scope/compare/v1.0.0...v2.0.0
+[1.0.0]: https://github.com/herissonneves/sky-scope/releases/tag/v1.0.0
