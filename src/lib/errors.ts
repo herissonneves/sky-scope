@@ -25,7 +25,13 @@ export class RateLimitedError extends WeatherError {}
 /** The request took longer than the client timeout. */
 export class WeatherTimeoutError extends WeatherError {}
 
-/** The proxy or OpenWeather answered with an HTTP error. */
+/**
+ * OpenWeather failed or could not be reached (the proxy answers 502 with
+ * `code: "upstream_error"`; the real status stays in the server log).
+ */
+export class WeatherServiceUnavailableError extends WeatherError {}
+
+/** The proxy answered with any other HTTP error. */
 export class UpstreamError extends WeatherError {
   constructor(
     readonly status: number,

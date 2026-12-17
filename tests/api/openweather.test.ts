@@ -266,8 +266,26 @@ describe('GET /api/openweather — forwarding', () => {
     const res = await GET(proxyRequest(GEO_QUERY));
 
     expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ message: 'OpenWeather unreachable' });
+    expect(await res.json()).toEqual({
+      message: 'OpenWeather unreachable',
+      code: 'upstream_error',
+    });
   });
+
+  it.each([400, 401, 403, 404, 429, 500, 503])(
+    'answers 502 with code upstream_error when OpenWeather answers %i, without its body',
+    async (status) => {
+      const GET = await loadProxy();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ cod: status, message: 'Invalid API key: test-key' }, { status }),
+      );
+
+      const res = await GET(proxyRequest(ONE_CALL_QUERY));
+
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ message: 'OpenWeather error', code: 'upstream_error' });
+    },
+  );
 
   it('answers 504 when OpenWeather does not answer in time', async () => {
     const GET = await loadProxy();
@@ -321,7 +339,7 @@ describe('GET /api/openweather — CDN cache headers', () => {
 
     const res = await GET(proxyRequest(GEO_QUERY));
 
-    expect(res.status).toBe(status);
+    expect(res.status).toBe(502);
     expect(res.headers.get('Cache-Control')).toBeNull();
   });
 
@@ -776,6 +794,20 @@ describe('GET /api/openweather — logs', () => {
     });
   });
 
+  it('logs the status OpenWeather answered, as an error', async () => {
+    const GET = await loadProxy();
+    fetchMock.mockResolvedValueOnce(Response.json({ message: 'error' }, { status: 401 }));
+
+    await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(loggedLines(console.error)[0]).toMatchObject({
+      endpoint: 'data/3.0/onecall',
+      status: 502,
+      reason: 'OpenWeather error',
+      upstreamStatus: 401,
+    });
+  });
+
   it('logs non-Error failures too', async () => {
     const GET = await loadProxy();
     fetchMock.mockRejectedValueOnce('boom');
@@ -834,6 +866,48 @@ describe('GET /api/openweather — alerts', () => {
     expect(alertTexts()).toEqual([
       expect.stringContaining('o contador no Redis falhou. Causa: Error: Upstash Redis is not'),
     ]);
+  });
+
+  it.each([
+    [401, 'chave inválida ou revogada, ou assinatura da One Call 3.0 inativa'],
+    [403, 'acesso negado pela OpenWeather'],
+    [429, 'limite da própria OpenWeather atingido'],
+    [500, 'instabilidade na OpenWeather'],
+    [503, 'instabilidade na OpenWeather'],
+  ])('alerts when OpenWeather answers %i, with the likely cause', async (status, cause) => {
+    const GET = await loadProxy({ ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async (url) =>
+      String(url) === WEBHOOK
+        ? new Response(null, { status: 204 })
+        : Response.json({ message: 'secret details' }, { status }),
+    );
+
+    await GET(proxyRequest(ONE_CALL_QUERY));
+
+    expect(alertTexts()).toEqual([
+      `[SkyScope] A OpenWeather respondeu HTTP ${status} em data/3.0/onecall (${cause}). As buscas estão falhando com 502.`,
+    ]);
+  });
+
+  it('sends the OpenWeather alert once per cooldown', async () => {
+    const GET = await loadProxy({ ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async (url) =>
+      String(url) === WEBHOOK
+        ? new Response(null, { status: 204 })
+        : Response.json({}, { status: 429 }),
+    );
+
+    for (let i = 0; i < 3; i++) await GET(proxyRequest(GEO_QUERY));
+
+    expect(alertTexts()).toHaveLength(1);
+  });
+
+  it.each([400, 404])('does not alert when OpenWeather answers %i', async (status) => {
+    const GET = await loadProxy({ ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockImplementation(async () => Response.json({}, { status }));
+
+    expect((await GET(proxyRequest(GEO_QUERY))).status).toBe(502);
+    expect(alertTexts()).toEqual([]);
   });
 
   it('only logs the alert when no webhook is set', async () => {

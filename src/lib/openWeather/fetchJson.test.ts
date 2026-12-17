@@ -6,6 +6,7 @@ import {
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
+  WeatherServiceUnavailableError,
   WeatherTimeoutError,
 } from '../errors.js';
 
@@ -86,6 +87,17 @@ describe('fetchOpenWeatherJson', () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
     await expect(fetchOpenWeatherJson('/api/x', 'Test')).rejects.toThrow(TypeError);
+  });
+
+  it('throws WeatherServiceUnavailableError when the proxy reports an OpenWeather error', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ message: 'OpenWeather error', code: 'upstream_error' }, { status: 502 }),
+    );
+
+    const error = await fetchOpenWeatherJson('/api/x', 'One Call').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WeatherServiceUnavailableError);
+    expect((error as Error).message).toBe('One Call: OpenWeather error (502)');
   });
 
   it('throws UpstreamError with the status for other HTTP errors', async () => {
