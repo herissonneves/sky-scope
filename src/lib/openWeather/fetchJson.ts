@@ -21,10 +21,19 @@ async function errorCode(response: Response): Promise<string | undefined> {
 /** Give up on a request after this long, so the UI never stays stuck on "Buscando...". */
 export const FETCH_TIMEOUT_MS = 10_000;
 
-export async function fetchOpenWeatherJson<T>(url: string, what: string): Promise<T> {
+/**
+ * `signal` cancels the request (e.g. when the user starts another search); the request then
+ * rejects with the signal's `AbortError`, which callers drop. The timeout applies either way.
+ */
+export async function fetchOpenWeatherJson<T>(
+  url: string,
+  what: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    response = await fetch(url, { signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
       throw new WeatherTimeoutError(`${what}: timed out after ${FETCH_TIMEOUT_MS} ms`);

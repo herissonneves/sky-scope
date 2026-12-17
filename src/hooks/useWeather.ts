@@ -4,8 +4,9 @@
  * - **Location:** asked for only when the user presses the location button, or on load when the
  *   browser says permission was already granted (no permission prompt without a user gesture).
  * - **Search:** a name that matches several places lists them for the user to choose from.
- * - **Latest wins:** every action gets an id; results of an older action are dropped, so a slow
- *   location lookup never overwrites a city the user searched for afterwards.
+ * - **Latest wins:** every action gets its own `AbortController`, and starting one aborts the
+ *   one before. Its requests are cancelled and its result is dropped, so a slow location lookup
+ *   never overwrites a city the user searched for afterwards.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -56,30 +57,35 @@ export function useWeather(): UseWeather {
   const [candidates, setCandidates] = useState<GeoLocationResult[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [canLocate] = useState(isGeolocationSupported);
-  const latestRef = useRef(0);
+  /** The running action's controller; aborted when another action starts or the page unmounts. */
+  const actionRef = useRef<AbortController | null>(null);
   /** Set by the first user action, so the automatic location load on mount stays out of the way. */
   const userActedRef = useRef(false);
 
   /**
    * Runs one action: shows `loading`, then whatever `work` ends with. If another action starts
-   * meanwhile, this one's result is dropped. `background` actions don't block the controls.
+   * meanwhile, `signal` aborts (cancelling the requests `work` passed it to) and this one's result
+   * is dropped. `background` actions don't block the controls.
    */
   const run = useCallback(
     async (
       loading: string,
       context: ErrorContext,
-      work: (isCurrent: () => boolean) => Promise<Outcome>,
+      work: (signal: AbortSignal) => Promise<Outcome>,
       { background = false } = {},
     ) => {
-      const id = ++latestRef.current;
-      const isCurrent = () => latestRef.current === id;
+      actionRef.current?.abort();
+      const controller = new AbortController();
+      actionRef.current = controller;
+      const { signal } = controller;
+      const isCurrent = () => !signal.aborted;
 
       if (!background) setBusy(true);
       setWeather(null);
       setCandidates(null);
       setStatus({ text: loading, variant: 'default' });
       try {
-        const outcome = await work(isCurrent);
+        const outcome = await work(signal);
         if (!isCurrent()) return;
         if (outcome === null) return;
         if (Array.isArray(outcome)) {
@@ -104,15 +110,15 @@ export function useWeather(): UseWeather {
       run(
         MESSAGES.locating,
         'location',
-        async (isCurrent) => {
+        async (signal) => {
           const position = await getCachedGeolocation();
-          if (!isCurrent()) return null;
+          if (signal.aborted) return null;
           if (!position) {
             setStatus({ text: MESSAGES.locationUnavailable, variant: 'info' });
             return null;
           }
           setStatus({ text: MESSAGES.loadingLocalWeather, variant: 'default' });
-          return fetchWeatherForCoordinates(position.latitude, position.longitude);
+          return fetchWeatherForCoordinates(position.latitude, position.longitude, signal);
         },
         { background },
       ),
@@ -130,7 +136,7 @@ export function useWeather(): UseWeather {
     });
     return () => {
       active = false;
-      latestRef.current += 1; // drop results that arrive after unmount
+      actionRef.current?.abort(); // cancel requests and drop results after unmount
     };
   }, [loadLocation]);
 
@@ -144,16 +150,16 @@ export function useWeather(): UseWeather {
       userActedRef.current = true;
       const city = query.trim();
       if (!city) {
-        latestRef.current += 1;
+        actionRef.current?.abort();
         setWeather(null);
         setCandidates(null);
         setStatus({ text: MESSAGES.emptyQuery, variant: 'error' });
         return;
       }
-      await run(MESSAGES.searching, 'search', async (isCurrent) => {
-        const places = await fetchCityCandidates(city);
-        if (!isCurrent()) return null;
-        return places.length === 1 ? fetchWeatherForPlace(places[0]) : places;
+      await run(MESSAGES.searching, 'search', async (signal) => {
+        const places = await fetchCityCandidates(city, signal);
+        if (signal.aborted) return null;
+        return places.length === 1 ? fetchWeatherForPlace(places[0], signal) : places;
       });
     },
     [run],
@@ -162,7 +168,9 @@ export function useWeather(): UseWeather {
   const choose = useCallback(
     async (place: GeoLocationResult) => {
       userActedRef.current = true;
-      await run(MESSAGES.loadingPlaceWeather, 'search', () => fetchWeatherForPlace(place));
+      await run(MESSAGES.loadingPlaceWeather, 'search', (signal) =>
+        fetchWeatherForPlace(place, signal),
+      );
     },
     [run],
   );

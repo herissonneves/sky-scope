@@ -287,3 +287,35 @@ describe('fetchWeatherForPlace', () => {
     expect(weatherUrl.searchParams.get('lon')).toBe('-34.88');
   });
 });
+
+describe('cancelling', () => {
+  /** Answers like the proxy, and rejects with the signal's reason once the caller aborts. */
+  function respondUntilAborted() {
+    fetchMock.mockImplementation((input, init) => {
+      const signal = init!.signal!;
+      if (signal.aborted) return Promise.reject(signal.reason as Error);
+      return Promise.resolve(
+        jsonResponse(endpointOf(input) === 'data/3.0/onecall' ? recifeWeather : [recifeGeo]),
+      );
+    });
+  }
+
+  it.each([
+    ['fetchCityCandidates', (signal: AbortSignal) => fetchCityCandidates('Recife', signal)],
+    ['fetchWeatherForPlace', (signal: AbortSignal) => fetchWeatherForPlace(recifeGeo, signal)],
+    [
+      'fetchWeatherForCoordinates',
+      (signal: AbortSignal) => fetchWeatherForCoordinates(-8.05, -34.88, signal),
+    ],
+  ])('%s passes the signal to every request', async (_, call) => {
+    respondUntilAborted();
+    const controller = new AbortController();
+    controller.abort();
+
+    const error = await call(controller.signal).catch((e: unknown) => e);
+
+    expect((error as DOMException).name).toBe('AbortError');
+    expect(fetchMock).toHaveBeenCalled();
+    for (const [, init] of fetchMock.mock.calls) expect(init!.signal!.aborted).toBe(true);
+  });
+});
