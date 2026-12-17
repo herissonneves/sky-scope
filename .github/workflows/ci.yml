@@ -65,8 +65,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Instalar o Chromium
-        run: pnpm exec playwright install --with-deps chromium
+      - name: Instalar o Chromium e o WebKit
+        run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Testes E2E
         run: pnpm test:e2e
