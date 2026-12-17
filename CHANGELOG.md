@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tests** — Vitest suite for the API client, session cache, geolocation, UI and the `/api/openweather` proxy (daily limit, Redis counter, cache headers), with `fetch` and Redis mocked.
 - **Test coverage** — 100% of statements, branches, functions and lines across `src/` and `api/`; CI fails below 95%.
 - **CI** — GitHub Actions workflow running lint, typecheck, tests and build on pull requests and `main`.
+- **Dependabot auto-merge** — Dependabot PRs with only patch updates get auto-merge (squash) turned on and merge once the required checks pass; minor and major updates still wait for review.
 - **Per-IP limit** — the proxy allows 20 requests per minute and 200 per UTC day per client IP (`OPEN_WEATHER_IP_LIMIT_PER_MINUTE`, `OPEN_WEATHER_IP_LIMIT_PER_DAY`), so one client can't use up the shared quota.
 - **Parameter validation** — the proxy checks each endpoint's parameters, forwards only those, and rejects cross-site browser requests.
 - **Proxy logs** — one JSON log line per request and a warning at 80% of the daily cap.
