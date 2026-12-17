@@ -140,7 +140,14 @@ test('names /api/csp-report for CSP violations, and the endpoint accepts a repor
   expect(report.status()).toBe(204);
 });
 
-test('reports browser errors to /api/client-error', async ({ page }) => {
+test('reports browser errors to /api/client-error', async ({ page, browserName }) => {
+  if (browserName === 'webkit') {
+    // Playwright's WebKit doesn't expose the body of a sendBeacon request (postData() is null),
+    // though the beacon does arrive. Without sendBeacon the page sends the same report with fetch.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'sendBeacon', { value: undefined });
+    });
+  }
   await page.goto('/');
   const report = page.waitForRequest('**/api/client-error');
 
