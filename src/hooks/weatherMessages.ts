@@ -9,6 +9,7 @@ import {
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
+  WeatherServiceUnavailableError,
   WeatherTimeoutError,
 } from '../lib/errors.js';
 
@@ -71,6 +72,12 @@ function describe(error: unknown): WeatherStatus {
   if (error instanceof WeatherTimeoutError) {
     return {
       text: 'O serviço de clima demorou para responder. Tente novamente.',
+      variant: 'error',
+    };
+  }
+  if (error instanceof WeatherServiceUnavailableError) {
+    return {
+      text: 'O serviço de clima está indisponível no momento. Tente novamente mais tarde.',
       variant: 'error',
     };
   }

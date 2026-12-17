@@ -11,7 +11,8 @@
  * instance, and delivery gives up after {@link ALERT_TIMEOUT_MS}; it never throws.
  */
 
-export type AlertKind = 'quota_warning' | 'quota_reached' | 'rate_limiter_down' | 'client_error';
+export type AlertKind =
+  'quota_warning' | 'quota_reached' | 'rate_limiter_down' | 'upstream_error' | 'client_error';
 
 export const ALERT_COOLDOWN_MS = 10 * 60_000;
 const ALERT_TIMEOUT_MS = 2_000;

@@ -6,6 +6,7 @@ import {
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
+  WeatherServiceUnavailableError,
   WeatherTimeoutError,
 } from '../lib/errors.js';
 
@@ -33,6 +34,11 @@ describe('describeError', () => {
       new WeatherTimeoutError('x'),
       'error',
       'O serviço de clima demorou para responder. Tente novamente.',
+    ],
+    [
+      new WeatherServiceUnavailableError('x'),
+      'error',
+      'O serviço de clima está indisponível no momento. Tente novamente mais tarde.',
     ],
     [
       new UpstreamError(503, 'x'),

@@ -29,10 +29,16 @@
  * previews, so in production (`VERCEL_ENV=production`) the proxy refuses with 503 instead. If
  * Redis fails or answers something unexpected, the proxy also fails closed with 503.
  *
+ * **OpenWeather errors:** an error status from OpenWeather is never passed to the browser as is.
+ * The proxy answers 502 with `code: "upstream_error"` (or the same code on the 502 for an
+ * unreachable OpenWeather), and the original status only goes to the log (`upstreamStatus`). 401,
+ * 403, 429 and 5xx mean the app is down for everyone (key revoked, One Call subscription off,
+ * OpenWeather's own limit, outage), so they also send the `upstream_error` alert.
+ *
  * **Logs:** every request writes one JSON line (`event: "openweather_proxy"`) to the function
  * logs, and a `"openweather_quota_warning"` line when the daily count crosses 80% of the cap.
  *
- * **Alerts:** reaching 80% of the cap, using it up, and Redis failing also go to
+ * **Alerts:** reaching 80% of the cap, using it up, Redis failing and OpenWeather errors go to
  * `ALERT_WEBHOOK_URL` when set (see `./_lib/alert.ts`).
  */
 
@@ -66,11 +72,29 @@ const IP_LIMIT_PER_MINUTE = readLimit('OPEN_WEATHER_IP_LIMIT_PER_MINUTE', 20);
 const IP_LIMIT_PER_DAY = readLimit('OPEN_WEATHER_IP_LIMIT_PER_DAY', 60);
 
 /**
- * Machine-readable reason sent with each 429, so the browser can tell what ran out without
- * matching the message text: the shared daily cap, or this client's per-minute or per-day limit
- * (the last two need different advice: wait a minute, or wait for the next UTC day).
+ * Machine-readable reason sent with each 429 and with OpenWeather failures, so the browser can
+ * tell what went wrong without matching the message text: the shared daily cap, this client's
+ * per-minute or per-day limit (wait a minute, or wait for the next UTC day), or OpenWeather itself.
  */
-type ErrorCode = 'daily_quota' | 'client_minute' | 'client_day';
+type ErrorCode = 'daily_quota' | 'client_minute' | 'client_day' | 'upstream_error';
+
+/** OpenWeather statuses that mean the app is down for everyone, so a person must hear about them. */
+function isAlertingUpstreamStatus(status: number): boolean {
+  return status === 401 || status === 403 || status === 429 || status >= 500;
+}
+
+/** Fixed alert text per status (never OpenWeather's own body), with the likely cause. */
+function upstreamAlertText(endpoint: Endpoint, status: number): string {
+  const cause =
+    status === 401
+      ? 'chave inválida ou revogada, ou assinatura da One Call 3.0 inativa'
+      : status === 403
+        ? 'acesso negado pela OpenWeather'
+        : status === 429
+          ? 'limite da própria OpenWeather atingido'
+          : 'instabilidade na OpenWeather';
+  return `A OpenWeather respondeu HTTP ${status} em ${endpoint} (${cause}). As buscas estão falhando com 502.`;
+}
 
 class BadRequest extends Error {}
 
@@ -251,17 +275,36 @@ export async function GET(request: Request): Promise<Response> {
     const upstream = await fetch(`https://api.openweathermap.org/${endpoint}?${upstreamParams}`, {
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (upstream.ok) headers['Cache-Control'] = CACHE_CONTROL[endpoint];
+    if (!upstream.ok) {
+      // OpenWeather's body is dropped: it can describe the key or the account.
+      await upstream.body?.cancel();
+      if (isAlertingUpstreamStatus(upstream.status)) {
+        await sendAlert('upstream_error', upstreamAlertText(endpoint, upstream.status));
+      }
+      return reject(
+        502,
+        'OpenWeather error',
+        { upstreamStatus: upstream.status, dailyCount },
+        'upstream_error',
+      );
+    }
     return respond(
       started,
       { endpoint, status: upstream.status, upstreamStatus: upstream.status, dailyCount },
-      new Response(upstream.body, { status: upstream.status, headers }),
+      new Response(upstream.body, {
+        status: upstream.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': CACHE_CONTROL[endpoint] },
+      }),
     );
   } catch (error) {
     const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
     return timedOut
       ? reject(504, 'OpenWeather timed out', { dailyCount, error: errorMessage(error) })
-      : reject(502, 'OpenWeather unreachable', { dailyCount, error: errorMessage(error) });
+      : reject(
+          502,
+          'OpenWeather unreachable',
+          { dailyCount, error: errorMessage(error) },
+          'upstream_error',
+        );
   }
 }

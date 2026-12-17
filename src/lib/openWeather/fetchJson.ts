@@ -8,8 +8,15 @@ import {
   DailyQuotaError,
   RateLimitedError,
   UpstreamError,
+  WeatherServiceUnavailableError,
   WeatherTimeoutError,
 } from '../errors.js';
+
+/** The `code` the proxy sends with its error answers (see `api/openweather.ts`). */
+async function errorCode(response: Response): Promise<string | undefined> {
+  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+  return typeof body?.code === 'string' ? body.code : undefined;
+}
 
 /** Give up on a request after this long, so the UI never stays stuck on "Buscando...". */
 export const FETCH_TIMEOUT_MS = 10_000;
@@ -26,14 +33,17 @@ export async function fetchOpenWeatherJson<T>(url: string, what: string): Promis
   }
   if (response.status === 429) {
     // The proxy sends `code` with every 429 (see `api/openweather.ts`).
-    const body = (await response.json().catch(() => null)) as { code?: string } | null;
-    if (body?.code === 'daily_quota') throw new DailyQuotaError(`${what}: daily limit reached`);
-    if (body?.code === 'client_day') {
+    const code = await errorCode(response);
+    if (code === 'daily_quota') throw new DailyQuotaError(`${what}: daily limit reached`);
+    if (code === 'client_day') {
       throw new ClientDailyLimitError(`${what}: daily limit reached for this client`);
     }
     throw new RateLimitedError(`${what}: too many requests from this client`);
   }
   if (!response.ok) {
+    if ((await errorCode(response)) === 'upstream_error') {
+      throw new WeatherServiceUnavailableError(`${what}: OpenWeather error (${response.status})`);
+    }
     throw new UpstreamError(
       response.status,
       `${what}: ${response.status} ${response.statusText}`.trim(),
