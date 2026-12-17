@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Repository hygiene** — GitHub Actions are pinned by commit SHA (with the version in a comment; Dependabot keeps both up to date), `.nvmrc` pins Node 24 for local use and CI, `.env.*` files other than `.env.example` are git-ignored, and `/theme.js` is cached for an hour (`stale-while-revalidate` for a day) instead of being revalidated on every visit.
 - **OpenWeather errors** — the proxy no longer passes OpenWeather's error status and body to the browser: it answers `502` with `code: "upstream_error"` and logs the original status, and the page shows "O serviço de clima está indisponível no momento". A `429` from OpenWeather used to read as "Aguarde um minuto". `401`, `403`, `429` and `5xx` from OpenWeather also send the new `upstream_error` alert.
 - **Dependencies** — Vite 8, `@vitejs/plugin-react` 6 and React 19.3; `@types/node` stays on 24 to match the runtime. Dependabot skips ESLint 10 and TypeScript 7 until the ESLint plugins and typescript-eslint support them. The bundle grew from 67 to 75 KB gzip, all of it from React 19.3.
 - `vite.config.ts` imports the functions in `api/` with their `.ts` extension, as Vite's native config loader (planned as the default in a later major) requires; the build no longer prints a warning about it.
