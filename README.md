@@ -69,6 +69,9 @@ Copy `.env.example` to `.env` and set:
 | `OPEN_WEATHER_IP_LIMIT_PER_MINUTE`      | Optional. Max proxy requests per client IP per minute (default `20`)                                                  |
 | `OPEN_WEATHER_IP_LIMIT_PER_DAY`         | Optional. Max proxy requests per client IP per UTC day (default `60`)                                                 |
 | `CLIENT_ERROR_LIMIT_PER_MINUTE`         | Optional. Max frontend error reports accepted per client IP per minute (default `10`)                                 |
+| `CSP_REPORT_LIMIT_PER_MINUTE`           | Optional. Max CSP violation reports accepted per client IP per minute (default `10`)                                  |
+| `REPORT_ALERT_THRESHOLD`                | Optional. Frontend error (or CSP) reports, from all clients, that trigger an alert within the window (default `5`)    |
+| `REPORT_ALERT_WINDOW_MINUTES`           | Optional. Length of that alert window in minutes (default `10`)                                                       |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Required in production, optional locally. Upstash Redis REST credentials that make the limits global                  |
 | `ALERT_WEBHOOK_URL`                     | Optional. Discord or Slack incoming-webhook URL that receives operational alerts (see **Alerts** below)               |
 
@@ -97,13 +100,15 @@ The proxy protects the OpenWeather quota in layers:
 
 Serverless instances don't share memory, so for hard global limits connect a free **Upstash Redis** database (Vercel → Storage → Marketplace → Upstash). Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the proxy uses them for the counters automatically. All of a request's counters take a single Redis round trip (one Lua script). Without Redis each instance counts on its own, which is fine for `pnpm dev` and preview deployments; in production (`VERCEL_ENV=production`) the proxy refuses calls with `503` and logs why, so a missing Redis never silently lifts the cap. If Redis is configured but unreachable, slow, or answers something unexpected, the proxy refuses calls (`503`) instead of risking going over the limit.
 
-**Frontend monitoring.** Uncaught errors, unhandled promise rejections and React render errors (caught by an `ErrorBoundary` that shows a "Recarregar" button instead of a blank page) are sent to `POST /api/client-error`, which writes one JSON line with `"event":"client_error"` to the same Vercel function logs as the proxy. It accepts same-origin requests only, bodies up to 16 KB and 10 reports per IP per minute (`CLIENT_ERROR_LIMIT_PER_MINUTE`); the browser sends at most 5 per page load, with the page path but never the query string. Page views and Core Web Vitals use **Vercel Web Analytics** and **Speed Insights** (cookieless, served from `/_vercel/…` on this origin, so the CSP needs no change): turn both on in the Vercel project (**Analytics** and **Speed Insights** tabs) for the data to show up.
+**Frontend monitoring.** Uncaught errors, unhandled promise rejections and React render errors (caught by an `ErrorBoundary` that shows a "Recarregar" button instead of a blank page) are sent to `POST /api/client-error`, which writes one JSON line with `"event":"client_error"` to the same Vercel function logs as the proxy. It accepts same-origin requests only, bodies up to 16 KB (a larger `Content-Length` is refused before the body is read) and 10 reports per IP per minute (`CLIENT_ERROR_LIMIT_PER_MINUTE`); the browser sends at most 5 per page load, with the page path but never the query string. Page views and Core Web Vitals use **Vercel Web Analytics** and **Speed Insights** (cookieless, served from `/_vercel/…` on this origin, so the CSP needs no change): turn both on in the Vercel project (**Analytics** and **Speed Insights** tabs) for the data to show up.
+
+**CSP violations.** The CSP sends violation reports to `POST /api/csp-report`: through the Reporting API (`report-to csp-endpoint`, with `Reporting-Endpoints: csp-endpoint="/api/csp-report"`) in browsers that support it, and `report-uri` in the others. Each violation is logged as `"event":"csp_violation"` (directive, blocked URL and source without query strings), violations caused by browser extensions are dropped, and the endpoint has the same limits as `/api/client-error` (`CSP_REPORT_LIMIT_PER_MINUTE`).
 
 **Security headers.** `vercel.json` sends a strict Content-Security-Policy (scripts, styles, fonts and requests only from the site itself, no inline scripts, no framing), plus `Permissions-Policy` (location only for this site), `Referrer-Policy`, `X-Content-Type-Options`, `Cross-Origin-Opener-Policy` and HSTS. The theme script lives in `public/theme.js` for that reason, and Roboto is self-hosted through `@fontsource/roboto` instead of Google Fonts. Because of the CSP, the Vercel toolbar does not load on preview deployments.
 
 **Logs.** Every request writes one JSON line with `"event":"openweather_proxy"` (endpoint, status, upstream status, daily count, duration) to the Vercel function logs; server-side failures go to the error log with their cause. When the daily count reaches 80% of the cap, the proxy logs `"event":"openweather_quota_warning"`.
 
-**Alerts.** The Vercel Hobby plan keeps function logs only briefly, so the events that need a person also go to a chat: set `ALERT_WEBHOOK_URL` to a Discord channel webhook (channel settings → Integrations → Webhooks) or a Slack incoming webhook. You get a message when the day reaches 80% of the One Call cap, when the cap is used up, when Redis fails (the proxy is answering `503`), when OpenWeather answers `401`, `403`, `429` or `5xx` (revoked key, inactive One Call subscription, OpenWeather's own limit or an outage), and when a browser reports a frontend error. Each kind is sent at most once every 10 minutes per instance, alerts never contain text sent by browsers, and every alert is also logged as `"event":"alert"`.
+**Alerts.** The Vercel Hobby plan keeps function logs only briefly, so the events that need a person also go to a chat: set `ALERT_WEBHOOK_URL` to a Discord channel webhook (channel settings → Integrations → Webhooks) or a Slack incoming webhook. You get a message when the day reaches 80% of the One Call cap, when the cap is used up, when Redis fails (the proxy is answering `503`), when OpenWeather answers `401`, `403`, `429` or `5xx` (revoked key, inactive One Call subscription, OpenWeather's own limit or an outage), and when frontend errors or CSP violations pile up (`REPORT_ALERT_THRESHOLD` reports within `REPORT_ALERT_WINDOW_MINUTES`, 5 in 10 minutes by default, counted across all clients, so one odd browser or a forged report doesn't ping anyone). Each kind is sent at most once every 10 minutes per instance, alerts never contain text sent by browsers, and every alert is also logged as `"event":"alert"`.
 
 **Error reports and builds.** Each frontend report carries `release`, the short commit of the deploy (from `VERCEL_GIT_COMMIT_SHA`, `dev` locally). The build writes source maps next to the bundle (`dist/assets/*.js.map`, not linked from the code), so a minified stack from a report can be decoded against the map of that commit.
 
@@ -125,7 +130,7 @@ pnpm typecheck    # tsc for the app (src/) and for the proxy, tests and configs
 pnpm test         # Vitest, single run
 pnpm test:watch   # Vitest in watch mode
 pnpm test:coverage # Vitest with a v8 coverage report (coverage/)
-pnpm test:e2e     # Playwright: builds in mock mode and tests it in Chromium
+pnpm test:e2e     # Playwright: builds in mock mode and tests it in desktop Chrome, iPhone (WebKit) and Pixel 7
 ```
 
 App tests sit next to the code they cover (`src/**/*.test.ts(x)`). The proxy tests live in
@@ -178,6 +183,7 @@ sky-scope/
 ├── api/
 │   ├── openweather.ts          # Vercel Function: OpenWeather proxy (holds the API key)
 │   ├── client-error.ts         # Vercel Function: logs errors reported by the browser
+│   ├── csp-report.ts           # Vercel Function: logs CSP violation reports
 │   └── _lib/rateLimit.ts       # Shared counters (Upstash Redis or in-memory), client IP, env limits
 ├── public/
 │   └── theme.js                # Sets the light/dark/high-contrast theme before first paint
