@@ -56,7 +56,7 @@ function redisCounts(...counts: number[]): Response {
 
 /** The single command sent in Redis pipeline call number `call`: `EVAL script n keys... args...`. */
 function redisCommand(call: number): string[] {
-  const body = JSON.parse(String(fetchMock.mock.calls[call][1]?.body)) as string[][];
+  const body = JSON.parse(String(fetchMock.mock.calls[call]![1]?.body)) as [string[]];
   expect(body).toHaveLength(1);
   return body[0];
 }
@@ -181,7 +181,7 @@ describe('GET /api/openweather — forwarding', () => {
 
     await GET(proxyRequest(`endpoint=${endpoint}&${query}`));
 
-    const url = new URL(upstreamCalls()[0]);
+    const url = new URL(upstreamCalls()[0]!);
     expect(url.origin + url.pathname).toBe(`https://api.openweathermap.org/${endpoint}`);
     expect(Object.fromEntries(url.searchParams)).toEqual({ ...expected, appid: 'test-key' });
   });
@@ -192,7 +192,7 @@ describe('GET /api/openweather — forwarding', () => {
 
     await GET(proxyRequest(`${ONE_CALL_QUERY}&exclude=current&units=imperial&foo=bar`));
 
-    expect(Object.fromEntries(new URL(upstreamCalls()[0]).searchParams)).toEqual({
+    expect(Object.fromEntries(new URL(upstreamCalls()[0]!).searchParams)).toEqual({
       lat: '-8.05',
       lon: '-34.88',
       exclude: 'minutely,hourly,daily,alerts',
@@ -208,7 +208,7 @@ describe('GET /api/openweather — forwarding', () => {
 
     await GET(proxyRequest('endpoint=data/3.0/onecall&lat=-8.047562&lon=-0.001'));
 
-    const params = new URL(upstreamCalls()[0]).searchParams;
+    const params = new URL(upstreamCalls()[0]!).searchParams;
     expect(params.get('lat')).toBe('-8.05');
     expect(params.get('lon')).toBe('0');
   });
@@ -221,8 +221,8 @@ describe('GET /api/openweather — forwarding', () => {
     await GET(proxyRequest('endpoint=geo/1.0/reverse&lat=1&lon=2'));
 
     const [direct, reverse] = upstreamCalls().map((url) => new URL(url).searchParams);
-    expect(direct.get('limit')).toBe('5');
-    expect(reverse.get('limit')).toBe('1');
+    expect(direct!.get('limit')).toBe('5');
+    expect(reverse!.get('limit')).toBe('1');
   });
 
   it.each([
@@ -236,7 +236,7 @@ describe('GET /api/openweather — forwarding', () => {
 
     await GET(proxyRequest(`endpoint=geo/1.0/direct&q=${raw}`));
 
-    expect(new URL(upstreamCalls()[0]).searchParams.get('q')).toBe(expected);
+    expect(new URL(upstreamCalls()[0]!).searchParams.get('q')).toBe(expected);
   });
 
   it('overrides any appid sent by the client', async () => {
@@ -245,7 +245,7 @@ describe('GET /api/openweather — forwarding', () => {
 
     await GET(proxyRequest(`${GEO_QUERY}&appid=client-key`));
 
-    expect(new URL(upstreamCalls()[0]).searchParams.getAll('appid')).toEqual(['test-key']);
+    expect(new URL(upstreamCalls()[0]!).searchParams.getAll('appid')).toEqual(['test-key']);
   });
 
   it('returns the upstream body and status as JSON', async () => {
@@ -303,7 +303,7 @@ describe('GET /api/openweather — forwarding', () => {
 
     await GET(proxyRequest(GEO_QUERY));
 
-    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(fetchMock.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -548,7 +548,7 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
     const res = await GET(proxyRequest(GEO_QUERY, { 'x-forwarded-for': '1.2.3.4' }));
 
     expect(res.status).toBe(200);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe(`${REDIS_URL}/pipeline`);
     expect(init?.method).toBe('POST');
     expect(init?.headers).toEqual({ Authorization: `Bearer ${REDIS_TOKEN}` });
@@ -663,7 +663,7 @@ describe('GET /api/openweather — counters in Upstash Redis', () => {
 
     await GET(proxyRequest(GEO_QUERY));
 
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('https://upstash.example.com/pipeline');
     expect(init?.headers).toEqual({ Authorization: 'Bearer upstash-token' });
   });

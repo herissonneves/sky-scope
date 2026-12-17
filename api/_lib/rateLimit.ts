@@ -20,20 +20,21 @@ export function readLimit(name: string, fallback: number): number {
  * IPv6. IPv4-mapped addresses (`::ffff:1.2.3.4`) give back the IPv4 address.
  */
 function ipv6Prefix64(ip: string): string | null {
-  const address = ip.toLowerCase().split('%')[0];
+  const [address = ''] = ip.toLowerCase().split('%');
   if (!address.includes(':')) return null;
 
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
-  if (mapped) return mapped[1];
+  const [, mappedIpv4] = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address) ?? [];
+  if (mappedIpv4) return mappedIpv4;
 
-  const halves = address.split('::');
-  if (halves.length > 2) return null;
+  // `before::after`; without `::`, `after` is undefined and the address must have all 8 groups.
+  const [before = '', after, ...extra] = address.split('::');
+  if (extra.length > 0) return null;
   const groups = (part: string) => (part ? part.split(':') : []);
-  const head = groups(halves[0]);
-  const tail = halves.length === 2 ? groups(halves[1]) : [];
+  const head = groups(before);
+  const tail = after === undefined ? [] : groups(after);
   // An embedded IPv4 tail (`64:ff9b::1.2.3.4`) takes the place of 2 groups.
   const tailSize = tail.length + (tail.at(-1)?.includes('.') ? 1 : 0);
-  const zeros = halves.length === 2 ? Array<string>(Math.max(8 - head.length - tailSize, 0)) : [];
+  const zeros = after === undefined ? [] : Array<string>(Math.max(8 - head.length - tailSize, 0));
   const first4 = [...head, ...zeros.fill('0'), ...tail].slice(0, 4);
   if (first4.length < 4 || !first4.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
   return `${first4.map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
@@ -85,9 +86,13 @@ for i, key in ipairs(KEYS) do
 end
 return counts`;
 
+/**
+ * The scripts stop at the first counter over its limit, so at most the last count can be over.
+ * A missing count (a shorter answer) is never over; `count` checks that case on its own.
+ */
 function toResult(counters: Counter[], counts: number[]): CountResult {
-  const last = counts.length - 1;
-  return { counts, exceeded: counts[last] > counters[last].limit ? last : null };
+  const exceeded = counters.findIndex((counter, i) => (counts[i] ?? 0) > counter.limit);
+  return { counts, exceeded: exceeded === -1 ? null : exceeded };
 }
 
 const memoryCounters = new Map<string, { count: number; expiresAt: number }>();

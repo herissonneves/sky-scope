@@ -65,7 +65,7 @@ function productionHeaders(): Record<string, string> {
   const rule = config.headers.find((r) => r.source === '/(.*)');
   const headers = Object.fromEntries((rule?.headers ?? []).map((h) => [h.key, h.value]));
   delete headers['Strict-Transport-Security'];
-  headers['Content-Security-Policy'] = headers['Content-Security-Policy']
+  headers['Content-Security-Policy'] = (headers['Content-Security-Policy'] ?? '')
     .split(';')
     .map((d) => d.trim())
     .filter((d) => d !== 'upgrade-insecure-requests')

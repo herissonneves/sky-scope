@@ -98,3 +98,6 @@ export interface CityWeatherSnapshot {
   geo: GeoLocationResult;
   weather: WeatherData;
 }
+
+/** An array with at least one item, so `list[0]` is typed as present. */
+export type NonEmptyArray<T> = [T, ...T[]];

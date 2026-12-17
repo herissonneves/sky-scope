@@ -80,7 +80,7 @@ describe('getGeolocationPermission', () => {
   it.each(['granted', 'prompt', 'denied'] as const)(
     'reports %s from the Permissions API',
     async (state) => {
-      const query = vi.fn(async () => ({ state }));
+      const query = vi.fn(() => Promise.resolve({ state }));
       withPermissions(query);
 
       await expect(getGeolocationPermission()).resolves.toBe(state);
@@ -93,15 +93,13 @@ describe('getGeolocationPermission', () => {
   });
 
   it('reports prompt when the query fails', async () => {
-    withPermissions(async () => {
-      throw new TypeError('not supported');
-    });
+    withPermissions(() => Promise.reject(new TypeError('not supported')));
 
     await expect(getGeolocationPermission()).resolves.toBe('prompt');
   });
 
   it('reports prompt when the query resolves to nothing', async () => {
-    withPermissions(async () => undefined);
+    withPermissions(() => Promise.resolve(undefined));
 
     await expect(getGeolocationPermission()).resolves.toBe('prompt');
   });
@@ -113,6 +111,6 @@ describe('position options', () => {
 
     await getCachedGeolocation();
 
-    expect(getCurrentPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: false });
+    expect(getCurrentPosition.mock.calls[0]![2]).toMatchObject({ enableHighAccuracy: false });
   });
 });

@@ -30,7 +30,12 @@ import {
   buildOneCallUrl,
   buildReverseGeocodingUrl,
 } from './openWeather/urls.js';
-import type { CityWeatherSnapshot, GeoLocationResult, WeatherData } from './types.js';
+import type {
+  CityWeatherSnapshot,
+  GeoLocationResult,
+  NonEmptyArray,
+  WeatherData,
+} from './types.js';
 
 const GEO_RESULTS_LIMIT = 5;
 
@@ -145,7 +150,9 @@ export async function fetchWeatherForCoordinates(
  * are dropped, and so are repeats with the same label (OpenWeather often returns the same city
  * twice with slightly different coordinates). Throws {@link CityNotFoundError} when none is left.
  */
-export async function fetchCityCandidates(cityName: string): Promise<GeoLocationResult[]> {
+export async function fetchCityCandidates(
+  cityName: string,
+): Promise<NonEmptyArray<GeoLocationResult>> {
   const results = await fetchCityCoordinates(cityName);
   const seen = new Set<string>();
   const candidates = (Array.isArray(results) ? results : [])
@@ -157,10 +164,11 @@ export async function fetchCityCandidates(cityName: string): Promise<GeoLocation
       return true;
     });
 
-  if (candidates.length === 0) {
+  const [first, ...rest] = candidates;
+  if (!first) {
     throw new CityNotFoundError(`No place with coordinates found for "${cityName}"`);
   }
-  return candidates;
+  return [first, ...rest];
 }
 
 /** Current weather for a place picked from {@link fetchCityCandidates}. */

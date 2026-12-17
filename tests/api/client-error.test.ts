@@ -73,7 +73,7 @@ describe('POST /api/client-error', () => {
 
     await POST(report({ ...VALID, message: 'm'.repeat(600), stack: 's'.repeat(5000) }));
 
-    const [line] = logged();
+    const line = logged()[0]!;
     expect(String(line.message)).toHaveLength(500);
     expect(String(line.stack)).toHaveLength(4000);
   });
@@ -143,7 +143,7 @@ describe('POST /api/client-error', () => {
     const res = await POST(report(VALID, { 'x-forwarded-for': '1.2.3.4' }));
 
     expect(res.status).toBe(204);
-    const [command] = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as string[][];
+    const [command] = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as [string[]];
     expect(command[0]).toBe('EVAL');
     expect(command[2]).toBe('1');
     expect(command[3]).toMatch(/^client-error:ip:1\.2\.3\.4:m:\d+$/);
@@ -175,7 +175,7 @@ describe('POST /api/client-error', () => {
 
     await POST(report({ ...VALID, message: 'click http://evil.example' }));
 
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('https://hooks.example.com/alert');
     expect(String(init?.body)).not.toContain('evil');
     expect(String(init?.body)).toContain('reportou um erro no frontend');

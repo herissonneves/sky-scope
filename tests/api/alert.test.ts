@@ -26,7 +26,7 @@ describe('sendAlert', () => {
   it('posts the text for Discord and Slack, without mentions, with a timeout', async () => {
     await sendAlert('quota_warning', 'Cota em 80%');
 
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe(WEBHOOK);
     expect(init?.method).toBe('POST');
     expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });

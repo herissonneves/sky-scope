@@ -2,8 +2,8 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./lib/geolocation.js', () => ({
-  getCachedGeolocation: vi.fn(async () => null),
-  getGeolocationPermission: vi.fn(async () => 'prompt'),
+  getCachedGeolocation: vi.fn(() => Promise.resolve(null)),
+  getGeolocationPermission: vi.fn(() => Promise.resolve('prompt')),
   isGeolocationSupported: vi.fn(() => true),
 }));
 

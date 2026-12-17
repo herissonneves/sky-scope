@@ -172,7 +172,9 @@ sky-scope/
 ├── index.html
 ├── vite.config.ts
 ├── eslint.config.js
-├── tsconfig.json
+├── tsconfig.json              # References the two below (used by editors and typed lint)
+├── tsconfig.app.json          # Browser code in src/
+├── tsconfig.node.json         # Functions, tests and config files (Node)
 ├── api/
 │   ├── openweather.ts          # Vercel Function: OpenWeather proxy (holds the API key)
 │   ├── client-error.ts         # Vercel Function: logs errors reported by the browser

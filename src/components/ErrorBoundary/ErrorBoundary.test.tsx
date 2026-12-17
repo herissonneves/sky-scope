@@ -41,7 +41,7 @@ describe('ErrorBoundary', () => {
     expect(reportError).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'render failed' }),
       'boundary',
-      { componentStack: expect.stringContaining('Broken') },
+      { componentStack: expect.stringContaining('Broken') as string },
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Recarregar' }));
