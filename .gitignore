@@ -1,6 +1,9 @@
 node_modules
 dist
 .env
+# Local secrets (.env.local, .env.production.local, ...): only the example is versioned.
+.env.*
+!.env.example
 coverage
 playwright-report
 test-results
