@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
 
 import { POST as clientErrorHandler } from './api/client-error.ts';
+import { POST as cspReportHandler } from './api/csp-report.ts';
 import { GET as openWeatherProxy } from './api/openweather.ts';
 
 type Handler = (request: Request) => Promise<Response>;
@@ -12,6 +13,7 @@ type Handler = (request: Request) => Promise<Response>;
 const DEV_FUNCTIONS: Record<string, Handler> = {
   '/api/openweather': openWeatherProxy,
   '/api/client-error': clientErrorHandler,
+  '/api/csp-report': cspReportHandler,
 };
 
 function mountFunctions(server: ViteDevServer | PreviewServer): void {

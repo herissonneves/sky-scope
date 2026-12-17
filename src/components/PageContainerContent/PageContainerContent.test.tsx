@@ -111,7 +111,7 @@ describe('PageContainerContent — location', () => {
     render(<PageContainerContent />);
 
     expect(await screen.findByText('Recife, Pernambuco, BR')).toBeTruthy();
-    expect(fetchWeatherForCoordinates).toHaveBeenCalledWith(-8.05, -34.88);
+    expect(fetchWeatherForCoordinates).toHaveBeenCalledWith(-8.05, -34.88, expect.any(AbortSignal));
   });
 
   it('keeps the search usable while the automatic location load runs', async () => {
@@ -290,8 +290,8 @@ describe('PageContainerContent — search', () => {
     expect(screen.getByText('70%')).toBeTruthy();
     expect(screen.getByText('18 km/h')).toBeTruthy();
     expect(screen.getByText('Algumas nuvens')).toBeTruthy();
-    expect(fetchCityCandidates).toHaveBeenCalledWith('Recife');
-    expect(fetchWeatherForPlace).toHaveBeenCalledWith(recifeGeo);
+    expect(fetchCityCandidates).toHaveBeenCalledWith('Recife', expect.any(AbortSignal));
+    expect(fetchWeatherForPlace).toHaveBeenCalledWith(recifeGeo, expect.any(AbortSignal));
   });
 
   it('lets the user choose when several places share the name', async () => {
@@ -314,7 +314,7 @@ describe('PageContainerContent — search', () => {
       name: 'Santa Maria, Distrito Federal, BR',
     });
     expect(screen.queryByRole('list', { name: 'Lugares encontrados' })).toBeNull();
-    expect(fetchWeatherForPlace).toHaveBeenCalledWith(santaMariaDF);
+    expect(fetchWeatherForPlace).toHaveBeenCalledWith(santaMariaDF, expect.any(AbortSignal));
     // The chosen button is gone; focus moves to the result instead of falling to <body>.
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
@@ -471,6 +471,48 @@ describe('PageContainerContent — search', () => {
     await places.promise;
 
     expect(fetchWeatherForPlace).not.toHaveBeenCalled();
+  });
+
+  it('cancels the requests of a search when the page unmounts', async () => {
+    vi.mocked(fetchCityCandidates).mockReturnValue(new Promise(() => {}));
+    const { unmount } = await renderPage();
+    search('Recife');
+    await waitFor(() => expect(fetchCityCandidates).toHaveBeenCalled());
+    const signal = vi.mocked(fetchCityCandidates).mock.calls[0]![1]!;
+    expect(signal.aborted).toBe(false);
+
+    unmount();
+
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('cancels the running location lookup when the user searches', async () => {
+    vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
+    vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: -8.05, longitude: -34.88 });
+    vi.mocked(fetchWeatherForCoordinates).mockReturnValue(new Promise(() => {}));
+    vi.mocked(fetchCityCandidates).mockResolvedValue([olindaGeo]);
+    vi.mocked(fetchWeatherForPlace).mockResolvedValue({ geo: olindaGeo, weather: recifeWeather });
+    render(<PageContainerContent />);
+    await waitFor(() => expect(fetchWeatherForCoordinates).toHaveBeenCalled());
+    const location = vi.mocked(fetchWeatherForCoordinates).mock.calls[0]![2]!;
+
+    search('Olinda');
+
+    expect(location.aborted).toBe(true);
+    expect(await screen.findByText('Olinda, BR')).toBeTruthy();
+    expect(vi.mocked(fetchCityCandidates).mock.calls[0]![1]!.aborted).toBe(false);
+  });
+
+  it('cancels a running action when the search is left blank', async () => {
+    vi.mocked(getGeolocationPermission).mockResolvedValue('granted');
+    vi.mocked(getCachedGeolocation).mockResolvedValue({ latitude: -8.05, longitude: -34.88 });
+    vi.mocked(fetchWeatherForCoordinates).mockReturnValue(new Promise(() => {}));
+    render(<PageContainerContent />);
+    await waitFor(() => expect(fetchWeatherForCoordinates).toHaveBeenCalled());
+
+    search('   ');
+
+    expect(vi.mocked(fetchWeatherForCoordinates).mock.calls[0]![2]!.aborted).toBe(true);
   });
 
   it('announces a one-line weather summary once it loads', async () => {

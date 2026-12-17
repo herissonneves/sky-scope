@@ -48,6 +48,13 @@ describe('security headers (vercel.json)', () => {
     expect(csp['object-src']).toBe("'none'");
   });
 
+  it('sends CSP violations to /api/csp-report, with both report-to and report-uri', () => {
+    const csp = cspDirectives();
+    expect(csp['report-to']).toBe('csp-endpoint');
+    expect(csp['report-uri']).toBe('/api/csp-report');
+    expect(headersFor('/(.*)')['Reporting-Endpoints']).toBe('csp-endpoint="/api/csp-report"');
+  });
+
   it('caches hashed build assets for a year', () => {
     expect(headersFor('/assets/(.*)')['Cache-Control']).toBe('public, max-age=31536000, immutable');
   });

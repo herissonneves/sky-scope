@@ -85,6 +85,34 @@ describe('fetchOpenWeatherJson', () => {
     );
   });
 
+  it('cancels the request when the caller aborts, keeping the timeout', async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error));
+        }),
+    );
+
+    const request = fetchOpenWeatherJson('/api/x', 'Test', controller.signal);
+    const signal = fetchMock.mock.calls[0]![1]!.signal!;
+    expect(signal).not.toBe(controller.signal);
+    expect(signal.aborted).toBe(false);
+    controller.abort();
+
+    const error = await request.catch((e: unknown) => e);
+    expect(signal.aborted).toBe(true);
+    expect((error as DOMException).name).toBe('AbortError');
+  });
+
+  it('still reports a timeout as WeatherTimeoutError when the caller passes a signal', async () => {
+    fetchMock.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+
+    await expect(
+      fetchOpenWeatherJson('/api/x', 'Test', new AbortController().signal),
+    ).rejects.toBeInstanceOf(WeatherTimeoutError);
+  });
+
   it('rethrows other network errors as they are', async () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 

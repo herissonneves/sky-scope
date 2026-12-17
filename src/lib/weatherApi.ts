@@ -56,7 +56,10 @@ function fallbackGeoForCoordinates(lat: number, lon: number): GeoLocationResult 
  * Geocoding API 1.0 — resolves a place name to up to {@link GEO_RESULTS_LIMIT} candidates.
  * Empty or whitespace-only `cityName` yields `[]` without calling the network.
  */
-export async function fetchCityCoordinates(cityName: string): Promise<GeoLocationResult[]> {
+export async function fetchCityCoordinates(
+  cityName: string,
+  signal?: AbortSignal,
+): Promise<GeoLocationResult[]> {
   const query = cityName.trim();
   if (!query) {
     return [];
@@ -73,7 +76,7 @@ export async function fetchCityCoordinates(cityName: string): Promise<GeoLocatio
   }
 
   const url = buildGeocodingDirectUrl(query, GEO_RESULTS_LIMIT);
-  const geoResults = await fetchOpenWeatherJson<GeoLocationResult[]>(url, 'Geocoding');
+  const geoResults = await fetchOpenWeatherJson<GeoLocationResult[]>(url, 'Geocoding', signal);
   writeSessionStorageCache(geoCacheKey, geoResults, DEFAULT_WEATHER_CACHE_TTL_MS);
   return geoResults;
 }
@@ -82,7 +85,11 @@ export async function fetchCityCoordinates(cityName: string): Promise<GeoLocatio
  * One Call API 3.0 — current conditions only, in metric units with Portuguese descriptions
  * (the proxy sets `exclude`, `units` and `lang`).
  */
-export async function fetchWeatherData(lat: number, lon: number): Promise<WeatherData> {
+export async function fetchWeatherData(
+  lat: number,
+  lon: number,
+  signal?: AbortSignal,
+): Promise<WeatherData> {
   if (isOpenWeatherMockMode()) {
     return mockWeatherApi(lat, lon);
   }
@@ -94,7 +101,7 @@ export async function fetchWeatherData(lat: number, lon: number): Promise<Weathe
   }
 
   const url = buildOneCallUrl(lat, lon);
-  const weather = await fetchOpenWeatherJson<WeatherData>(url, 'One Call');
+  const weather = await fetchOpenWeatherJson<WeatherData>(url, 'One Call', signal);
   writeSessionStorageCache(weatherCacheKey, weather, DEFAULT_WEATHER_CACHE_TTL_MS);
   return weather;
 }
@@ -107,6 +114,7 @@ const REVERSE_GEO_LIMIT = 1;
 export async function fetchReverseGeocoding(
   lat: number,
   lon: number,
+  signal?: AbortSignal,
 ): Promise<GeoLocationResult | null> {
   if (isOpenWeatherMockMode()) {
     return fallbackGeoForCoordinates(lat, lon);
@@ -119,7 +127,7 @@ export async function fetchReverseGeocoding(
   }
 
   const url = buildReverseGeocodingUrl(lat, lon, REVERSE_GEO_LIMIT);
-  const rows = await fetchOpenWeatherJson<GeoLocationResult[]>(url, 'Reverse geocoding');
+  const rows = await fetchOpenWeatherJson<GeoLocationResult[]>(url, 'Reverse geocoding', signal);
   const first = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
   if (first && hasFiniteCoordinates(first)) {
     writeSessionStorageCache(reverseKey, first, DEFAULT_WEATHER_CACHE_TTL_MS);
@@ -136,10 +144,11 @@ export async function fetchReverseGeocoding(
 export async function fetchWeatherForCoordinates(
   lat: number,
   lon: number,
+  signal?: AbortSignal,
 ): Promise<CityWeatherSnapshot> {
   const [weather, geoFromApi] = await Promise.all([
-    fetchWeatherData(lat, lon),
-    fetchReverseGeocoding(lat, lon).catch(() => null),
+    fetchWeatherData(lat, lon, signal),
+    fetchReverseGeocoding(lat, lon, signal).catch(() => null),
   ]);
   const geo = geoFromApi ?? fallbackGeoForCoordinates(lat, lon);
   return { geo, weather };
@@ -152,8 +161,9 @@ export async function fetchWeatherForCoordinates(
  */
 export async function fetchCityCandidates(
   cityName: string,
+  signal?: AbortSignal,
 ): Promise<NonEmptyArray<GeoLocationResult>> {
-  const results = await fetchCityCoordinates(cityName);
+  const results = await fetchCityCoordinates(cityName, signal);
   const seen = new Set<string>();
   const candidates = (Array.isArray(results) ? results : [])
     .filter(hasFiniteCoordinates)
@@ -172,7 +182,10 @@ export async function fetchCityCandidates(
 }
 
 /** Current weather for a place picked from {@link fetchCityCandidates}. */
-export async function fetchWeatherForPlace(geo: GeoLocationResult): Promise<CityWeatherSnapshot> {
-  const weather = await fetchWeatherData(geo.lat, geo.lon);
+export async function fetchWeatherForPlace(
+  geo: GeoLocationResult,
+  signal?: AbortSignal,
+): Promise<CityWeatherSnapshot> {
+  const weather = await fetchWeatherData(geo.lat, geo.lon, signal);
   return { geo, weather };
 }

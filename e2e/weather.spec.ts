@@ -116,7 +116,38 @@ test('sends the security headers and runs under the CSP without violations', asy
   expect(problems).toEqual([]);
 });
 
-test('reports browser errors to /api/client-error', async ({ page }) => {
+test('names /api/csp-report for CSP violations, and the endpoint accepts a report', async ({
+  page,
+}) => {
+  const response = await page.goto('/');
+
+  expect(response?.headers()['content-security-policy']).toContain('report-to csp-endpoint');
+  expect(response?.headers()['reporting-endpoints']).toBe('csp-endpoint="/api/csp-report"');
+
+  const report = await page.request.post('/api/csp-report', {
+    headers: { 'content-type': 'application/reports+json' },
+    data: [
+      {
+        type: 'csp-violation',
+        body: {
+          documentURL: 'http://localhost:4173/',
+          blockedURL: 'inline',
+          effectiveDirective: 'script-src-elem',
+        },
+      },
+    ],
+  });
+  expect(report.status()).toBe(204);
+});
+
+test('reports browser errors to /api/client-error', async ({ page, browserName }) => {
+  if (browserName === 'webkit') {
+    // Playwright's WebKit doesn't expose the body of a sendBeacon request (postData() is null),
+    // though the beacon does arrive. Without sendBeacon the page sends the same report with fetch.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'sendBeacon', { value: undefined });
+    });
+  }
   await page.goto('/');
   const report = page.waitForRequest('**/api/client-error');
 

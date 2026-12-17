@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Handler = typeof import('../../api/client-error').POST;
 
 const fetchMock = vi.fn<typeof fetch>();
+let resetAlerts: () => void = () => {};
 
 async function loadHandler(env: Record<string, string | undefined> = {}): Promise<Handler> {
   const defaults = {
     CLIENT_ERROR_LIMIT_PER_MINUTE: undefined,
+    REPORT_ALERT_THRESHOLD: undefined,
+    REPORT_ALERT_WINDOW_MINUTES: undefined,
     KV_REST_API_URL: undefined,
     KV_REST_API_TOKEN: undefined,
     UPSTASH_REDIS_REST_URL: undefined,
@@ -17,7 +20,10 @@ async function loadHandler(env: Record<string, string | undefined> = {}): Promis
   };
   for (const [name, value] of Object.entries({ ...defaults, ...env })) vi.stubEnv(name, value);
   vi.resetModules();
-  return (await import('../../api/client-error')).POST;
+  const handler = (await import('../../api/client-error')).POST;
+  // Same module instance as the handler (after resetModules), so the cooldown starts empty.
+  resetAlerts = (await import('../../api/_lib/alert')).resetAlerts;
+  return handler;
 }
 
 function report(body: unknown, headers: Record<string, string> = {}): Request {
@@ -35,6 +41,18 @@ function logged(): Record<string, unknown>[] {
 }
 
 const VALID = { source: 'error', message: 'TypeError: x is undefined' };
+const WEBHOOK = 'https://hooks.example.com/alert';
+
+function fromIp(ip: string): Record<string, string> {
+  return { 'x-forwarded-for': ip };
+}
+
+/** Texts sent to the alert webhook. */
+function alertBodies(): string[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => url === WEBHOOK)
+    .map(([, init]) => (JSON.parse(String(init?.body)) as { content: string }).content);
+}
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -101,6 +119,28 @@ describe('POST /api/client-error', () => {
     expect(res.status).toBe(413);
   });
 
+  it('rejects a Content-Length over 16 KB without reading the body', async () => {
+    const POST = await loadHandler();
+    const request = report(VALID, { 'content-length': '20000' });
+    const read = vi.spyOn(request, 'text');
+
+    const res = await POST(request);
+
+    expect(res.status).toBe(413);
+    expect(read).not.toHaveBeenCalled();
+    expect(request.bodyUsed).toBe(false);
+  });
+
+  it('rejects a request with no body as invalid JSON', async () => {
+    const POST = await loadHandler();
+
+    const res = await POST(
+      new Request('https://sky-scope.test/api/client-error', { method: 'POST' }),
+    );
+
+    expect(res.status).toBe(400);
+  });
+
   it('rejects cross-site browser requests', async () => {
     const POST = await loadHandler();
 
@@ -138,16 +178,18 @@ describe('POST /api/client-error', () => {
       KV_REST_API_URL: 'https://redis.example.com',
       KV_REST_API_TOKEN: 'token',
     });
-    fetchMock.mockResolvedValueOnce(Response.json([{ result: [1] }]));
+    fetchMock.mockResolvedValueOnce(Response.json([{ result: [1, 1] }]));
 
     const res = await POST(report(VALID, { 'x-forwarded-for': '1.2.3.4' }));
 
     expect(res.status).toBe(204);
     const [command] = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as [string[]];
     expect(command[0]).toBe('EVAL');
-    expect(command[2]).toBe('1');
+    expect(command[2]).toBe('2');
     expect(command[3]).toMatch(/^client-error:ip:1\.2\.3\.4:m:\d+$/);
-    expect(command.slice(4)).toEqual(['120', '10']);
+    // The shared alert window: every client's reports, 10-minute buckets, never blocking.
+    expect(command[4]).toMatch(/^client-error:all:w10:\d+$/);
+    expect(command.slice(5)).toEqual(['120', '10', '1200', String(Number.MAX_SAFE_INTEGER)]);
   });
 
   it('answers 429 when the Redis count is over the limit', async () => {
@@ -169,15 +211,49 @@ describe('POST /api/client-error', () => {
     expect(logged().map((line) => line.release)).toEqual(['a1b2c3d', undefined]);
   });
 
-  it('sends a fixed-text alert, never the reported text', async () => {
-    const POST = await loadHandler({ ALERT_WEBHOOK_URL: 'https://hooks.example.com/alert' });
+  it('alerts once the reports in the window reach the threshold, with fixed text', async () => {
+    const POST = await loadHandler({
+      ALERT_WEBHOOK_URL: WEBHOOK,
+      REPORT_ALERT_THRESHOLD: '3',
+      REPORT_ALERT_WINDOW_MINUTES: '5',
+    });
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
 
-    await POST(report({ ...VALID, message: 'click http://evil.example' }));
+    for (const ip of ['1.1.1.1', '2.2.2.2']) {
+      await POST(report({ ...VALID, message: 'click http://evil.example' }, fromIp(ip)));
+    }
+    expect(alertBodies()).toEqual([]);
 
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('https://hooks.example.com/alert');
-    expect(String(init?.body)).not.toContain('evil');
-    expect(String(init?.body)).toContain('reportou um erro no frontend');
+    await POST(report(VALID, fromIp('3.3.3.3')));
+    await POST(report(VALID, fromIp('4.4.4.4')));
+
+    expect(alertBodies()).toEqual([
+      '[SkyScope] 3 erros do frontend reportados em até 5 minutos. Detalhes nos logs da Vercel (event "client_error").',
+    ]);
+  });
+
+  it('does not alert for a single report by default', async () => {
+    const POST = await loadHandler({ ALERT_WEBHOOK_URL: WEBHOOK });
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await POST(report(VALID));
+
+    expect(alertBodies()).toEqual([]);
+  });
+
+  it('starts a new alert window after the window length', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-17T12:00:00Z'));
+    const POST = await loadHandler({ ALERT_WEBHOOK_URL: WEBHOOK, REPORT_ALERT_THRESHOLD: '1' });
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await POST(report(VALID, fromIp('1.1.1.1')));
+    await POST(report(VALID, fromIp('2.2.2.2')));
+    vi.setSystemTime(new Date('2026-12-17T12:10:00Z'));
+    resetAlerts();
+    await POST(report(VALID, fromIp('3.3.3.3')));
+    vi.useRealTimers();
+
+    expect(alertBodies()).toHaveLength(2);
   });
 });

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **CSP violation reports** — the CSP names `POST /api/csp-report` (`report-to` with `Reporting-Endpoints`, plus `report-uri` for older browsers). Violations are logged as `"event":"csp_violation"` without query strings; browser-extension noise is dropped.
+- **Mobile E2E** — the Playwright suite also runs on an iPhone 15 (WebKit) and a Pixel 7.
 - **Favicon and meta tags** — an SVG favicon (no more `/favicon.ico` 404 on every visit), a `meta description`, and `theme-color` for light and dark.
 - **Alerts** — with `ALERT_WEBHOOK_URL` (Discord or Slack webhook), the proxy sends a chat message when the day reaches 80% of the One Call cap, when the cap is used up and when Redis fails, and `/api/client-error` when a browser reports an error. Fixed texts only, at most one per kind every 10 minutes per instance.
 - **Release in error reports** — frontend reports carry the deploy's short commit, and the build writes hidden source maps to decode their stacks.
@@ -42,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Report alerts** — frontend errors (and CSP violations) only alert once `REPORT_ALERT_THRESHOLD` reports (default 5) arrive within `REPORT_ALERT_WINDOW_MINUTES` (default 10), counted in Redis across all clients, instead of on every report. Report bodies over 16 KB are refused from `Content-Length` before being read, and cut off while streaming otherwise.
+- **Cancelled lookups** — each search, choice or location lookup gets its own `AbortSignal`, passed down to every request (combined with the 10 s timeout through `AbortSignal.any`); starting another action aborts the one before, and so does leaving the page.
 - **Stricter types and lint** — TypeScript runs with `noUncheckedIndexedAccess` and `verbatimModuleSyntax`, and ESLint uses typescript-eslint's `recommendedTypeChecked` rules (floating promises, unsafe `any`, ...) in `src/` and `api/` through the project service. `tsconfig.json` now only references `tsconfig.app.json` (browser) and `tsconfig.node.json` (functions, tests, config), so editors and the linter find the right settings for every file. Array lookups in the IPv6 parsing and the rate-limit result no longer assume an index exists.
 - **Repository hygiene** — GitHub Actions are pinned by commit SHA (with the version in a comment; Dependabot keeps both up to date), `.nvmrc` pins Node 24 for local use and CI, `.env.*` files other than `.env.example` are git-ignored, and `/theme.js` is cached for an hour (`stale-while-revalidate` for a day) instead of being revalidated on every visit.
 - **OpenWeather errors** — the proxy no longer passes OpenWeather's error status and body to the browser: it answers `502` with `code: "upstream_error"` and logs the original status, and the page shows "O serviço de clima está indisponível no momento". A `429` from OpenWeather used to read as "Aguarde um minuto". `401`, `403`, `429` and `5xx` from OpenWeather also send the new `upstream_error` alert.

@@ -12,7 +12,12 @@
  */
 
 export type AlertKind =
-  'quota_warning' | 'quota_reached' | 'rate_limiter_down' | 'upstream_error' | 'client_error';
+  | 'quota_warning'
+  | 'quota_reached'
+  | 'rate_limiter_down'
+  | 'upstream_error'
+  | 'client_error'
+  | 'csp_violation';
 
 export const ALERT_COOLDOWN_MS = 10 * 60_000;
 const ALERT_TIMEOUT_MS = 2_000;

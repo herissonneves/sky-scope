@@ -15,7 +15,12 @@ export default defineConfig({
     locale: 'pt-BR',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Most visits come from phones (the location button): Safari's engine and an Android phone.
+    { name: 'mobile-safari', use: { ...devices['iPhone 15'] } },
+    { name: 'pixel-7', use: { ...devices['Pixel 7'] } },
+  ],
   webServer: {
     command: 'pnpm build && pnpm preview --strictPort',
     env: { VITE_USE_MOCK_API: 'true' },
